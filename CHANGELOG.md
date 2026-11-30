@@ -62,6 +62,8 @@ under **Unreleased**.
 
 ### Fixed
 
+- A member that gets your answer through the lead's desk (`→ <member>`) reports
+  what came of it to the lead, not to you.
 - Two answers routed to the same member now reach it as one message; the
   second used to overwrite the first before the member took it.
 - A team survives a reboot: leads and members keep their role, lead and project

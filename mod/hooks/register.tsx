@@ -1270,6 +1270,11 @@ const DECIDE_HEADING = () => (cfg.language === 'en' ? 'Decisions for you' : '要
 const TEAMMATE_RE = /<cross-session-message\b[^>]*\bfrom-name="([^"]*)"[^>]*>\s*([\s\S]*)/
 const teammateOf = (text: string) => { const m = TEAMMATE_RE.exec(text ?? ''); return m?.[1] ? { name: m[1], body: m[2] ?? '' } : null }
 const RELAY_CONTEXT = (name: string) => `# Who you answer to (Session Office)\nThis message is from the teammate session "${name}", not from the user. Do what it asks, then send your answer back to "${name}" with SendMessage. The text you end this turn with is not shown to the user as a report, so it should not be the only place the answer lives. Add a \`## ${DECIDE_HEADING()}\` section only for what the user must approve in person in this session (opening, closing or merging an MR, a destructive step, spending money, a permission); that is the only thing that calls the user over.`
+// The user's answer to an item a lead marked "→ <member>", which the page passes straight to that member: the user's own
+// words (their approval for exactly that item), but the member reports what came of it to its lead, who speaks to the user
+const ROUTED_RE = /^(?:我在「(.+?)」那桌回覆了要你執行的這題|I answered this item for you to carry out, at "(.+?)")/
+const routedFrom = (text: string) => { const m = ROUTED_RE.exec(text ?? ''); return m ? (m[1] ?? m[2] ?? null) : null }
+const ROUTED_CONTEXT = (lead: string) => `# Who you answer to (Session Office)\nThis is the user's own answer, given at "${lead}"'s desk and passed straight to you: it is the user's word for exactly the item it answers. Carry it out, then report what came of it to "${lead}" with SendMessage; the user follows the project through "${lead}", so the text you end this turn with is not shown to them as a report.`
 const COMMANDER_CONTEXT = (name: string) => `# Who you answer to (Session Office)\nThis is a reply from "${name}", a teammate you sent work to on the user's behalf. You report to the user: put the teammates' answers together for them, and say who you are still waiting on, if anyone.`
 const TODO_AT_COMPUTER = () => (cfg.language === 'en' ? '[you, at the computer]' : '〔等你・電腦〕')
 const REPORT_FORMAT = () => `# Report format (Session Office)\nWhen a reply has anything the user must decide or answer now, collect all of it in a final section headed exactly \`## ${DECIDE_HEADING()}\`: a numbered list (\`1.\` \`2.\` \`3.\`, never \`-\` bullets), one item per number: the question alone on the numbered line, then each option on its own indented sub-bullet labelled (a) (b) (c), with your recommendation marked by （建議） at the end of that option rather than as a separate sentence; at most 5 items, so the user can answer by number with a letter or free text ("1. a 2. <a sentence>"). Only the numbered items need a reply; anything the user must do but cannot answer yet (waiting on a review or someone else) stays out of this section, as a to-do the user need not reply to. Something the user must do in person at the computer (run a command in a terminal, store a keychain entry, press a trust or permission prompt, paste into a file) is not a question either: list it as a to-do tagged ${TODO_AT_COMPUTER()}, so on a phone it is told apart from what they can answer anywhere. An item the user skips is still open: list it again at the next wrap-up, do not chase it. Do not leave such questions in the conclusion or the details, and put nothing after this section. Leave the heading out when there is nothing to decide. The Session Office page finds this heading to show the decisions as their own highlighted block.`
@@ -1746,7 +1751,7 @@ export const register: Register = on => {
   on('prompt.submit', async ($, e, next) => {
     seen('prompt.submit')
     // a member's reply to its lead, a board card or its own background work is read by no one: no report format, which would ask the person
-    const memberErrand = me?.role === 'member' && !!me.lead && (teammateOf(e.text) !== null || boardWakeOf(e.text) !== null || NOTIFICATION_RE.test(e.text ?? ''))
+    const memberErrand = me?.role === 'member' && !!me.lead && (teammateOf(e.text) !== null || routedFrom(e.text) !== null || boardWakeOf(e.text) !== null || NOTIFICATION_RE.test(e.text ?? ''))
     const context = [...(e.context ?? []), memberErrand ? MEMBER_REPORT(me!.lead!) : REPORT_FORMAT()]
     if (me && (me.id !== shownFor || (await lastCompactAt($)) > shownSince)) { boardShown = roleShown = ''; shownFor = me.id; shownSince = Date.now() }
     if (me) {
@@ -1761,6 +1766,8 @@ export const register: Register = on => {
     }
     const mate = teammateOf(e.text)
     if (mate) context.push(sentFor.has(mate.name) ? COMMANDER_CONTEXT(mate.name) : RELAY_CONTEXT(mate.name))
+    const routedBy = mate ? null : routedFrom(e.text)
+    if (routedBy) context.push(ROUTED_CONTEXT(routedBy))
     const wokeBy = boardWakeOf(e.text)
     if (wokeBy !== null) context.push(BOARD_WAKE_CONTEXT(wokeBy))
     const team = rootOf(me?.project)
@@ -2156,7 +2163,7 @@ export const register: Register = on => {
     const mate = e.agentId === undefined ? teammateOf(e.text) : null
     let stopNow = false
     // a background task's notification carries on for whoever started the task
-    if (e.agentId === undefined) { runningTurn = e.turnId; toldLead = false; if (!NOTIFICATION_RE.test(e.text ?? '')) turnFrom = mate?.name ?? (boardWakeOf(e.text) !== null ? BOARD_WAKE_FROM : null) }
+    if (e.agentId === undefined) { runningTurn = e.turnId; toldLead = false; if (!NOTIFICATION_RE.test(e.text ?? '')) turnFrom = mate?.name ?? routedFrom(e.text) ?? (boardWakeOf(e.text) !== null ? BOARD_WAKE_FROM : null) }
     if (e.agentId === undefined && me) {
       const p: Partial<Desk> = { state: 'working', activity: '思考中', bg: null, relay: null }
       // the person speaks to it again: the questions they answered by number are settled, the rest stay open
