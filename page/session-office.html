@@ -2358,7 +2358,12 @@
     }
     const note = routes.length ? '\n\n' + tt('routedNote', { items: routes.map(r => r.n).join('、'), who: [...new Set(routes.map(r => r.name))].join('、') }) : '';
     const ok = await send(modalId, mReply.value + (mReply.value.trim() ? note : ''), shots[modalId] || []);
-    if (ok) for (const r of routes) await instruct(r.id, r.text);
+    // a desk holds one instruction at a time: answers bound for the same member go as one, or the last overwrites the rest
+    if (ok) {
+      const byDesk = new Map();
+      for (const r of routes) byDesk.set(r.id, [...(byDesk.get(r.id) || []), r.text]);
+      for (const [id, texts] of byDesk) await instruct(id, texts.join('\n\n'));
+    }
     if (ok) { routeWarn.hidden = true; delete routeWarn.dataset.for; mReply.value = ''; delete shots[modalId]; delete fileNotes[modalId]; renderShots(); closeModal(); }
   });
 

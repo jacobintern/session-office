@@ -83,6 +83,8 @@ type Desk = {
   asked?: { report: string; at: number; left?: boolean } | null
   /** The bridge handed this member's unanswered question to its lead (the reportedAt it forwarded): the page stops showing it here. */
   forwardedAt?: number | null
+  /** Leaving for good (a dismissed member resumed): the bridge closes its terminal tab with the desk. */
+  closeTab?: boolean
   /** The questions of a pending AskUserQuestion, so the page can show the options and answer them. */
   ask: AskQuestion[] | null
   /** The context window's fill, as the status line shows it: the page draws it as the dog's health bar. */
@@ -111,6 +113,17 @@ let failureShown = false
 const deskDir = () => `${home}/.claude/office/desks`
 const inboxDir = () => `${home}/.claude/office/inbox`
 const deskPath = (id: string) => `${deskDir()}/${id}.json`
+// The team roster: who leads or serves which project, kept apart from the desk file, which the bridge removes when
+// the process is gone (a reboot). A session resumed later takes its place back from here; a dismissed one leaves.
+type Roster = { role: 'lead' | 'member'; lead: string | null; cap: number | null; project: string | null; dismissedAt?: number }
+const teamPath = (id: string) => `${home}/.claude/office/team/${id}.json`
+async function readRoster($: EngineInterface, id: string): Promise<Roster | null> {
+  try { return JSON.parse(await $.fs.read(teamPath(id))) as Roster } catch { return null }
+}
+async function writeRoster($: EngineInterface, id: string, r: Roster) {
+  await $.process.run(['mkdir', '-p', dirname(teamPath(id))], { timeoutMs: 5000 }).catch(() => {})
+  await $.fs.write(teamPath(id), JSON.stringify(r))
+}
 // the project board: the bridge writes each desk's copy here, posts from a session wait in posts/
 const boardsDir = () => `${home}/.claude/office/boards`
 const boardFile = (id: string) => `${boardsDir()}/${id}.json`
@@ -404,6 +417,9 @@ async function ownTty($: EngineInterface): Promise<string | null> {
 }
 
 async function leaveOffice($: EngineInterface) {
+  // a team session fired from the page stays gone if it is resumed later
+  const r = me?.role ? await readRoster($, me.id) : null
+  if (me && r && !r.dismissedAt) await writeRoster($, me.id, { ...r, dismissedAt: Date.now() })
   patch($, { state: 'gone', activity: '被辦公室開除，下線' })
   await saveDesk($)
   me = null
@@ -1537,7 +1553,7 @@ async function bridgeTick($: EngineInterface) {
       const doc = docs.get(id)
       if (desk.state === 'gone' || dead.has(id) || stale(desk)) {
         // a session 開除'd from the page also loses its terminal tab
-        if (doc?.data.instruction === '/exit' && typeof desk.tty === 'string') await closeTerminal($, desk.tty, typeof desk.pid === 'number' ? desk.pid : null)
+        if ((doc?.data.instruction === '/exit' || desk.closeTab) && typeof desk.tty === 'string') await closeTerminal($, desk.tty, typeof desk.pid === 'number' ? desk.pid : null)
         if (doc) await $.tool.call({ tool: 'ArtifactData', action: 'delete', url: OFFICE_URL, collection: COLLECTION, doc_id: id, ...(doc.version !== undefined ? { if_version: doc.version } : {}) })
         await $.process.run(['rm', '-f', deskPath(id), inboxPath(id), boardFile(id)])
         delete boardsWritten[id]
@@ -1825,6 +1841,19 @@ export const register: Register = on => {
           }
         }
       } catch { /* no desk yet */ }
+      // a session resumed after its desk was cleared (a reboot) has no role in its environment: the roster has it
+      const roster = await readRoster($, me.id)
+      if (roster?.dismissedAt) {
+        // dismissed before: it leaves again, tab and all, as the dismissal meant
+        logEvent($, 'dismissedBack', { project: roster.project })
+        me.closeTab = true    // the bridge closes its tab once the desk is gone, as it does for 開除
+        $.clock.after(2000, () => { void leaveOffice($) })
+        return started
+      }
+      if (roster && !me.role) {
+        Object.assign(me, { role: roster.role, lead: roster.lead, cap: roster.cap })
+        if (me.projectManual == null && roster.project) me.projectManual = roster.project
+      }
       // a reload must not hand the session back a name it has since been renamed from
       const named = await sessionTitle($)
       if (named) me.title = named
@@ -1832,6 +1861,10 @@ export const register: Register = on => {
       await setProject($)
       logEvent($, 'load', { state: me.state, project: me.project ?? null, projectBy: me.projectBy ?? null, topic: ((await $.env.get('CLAUDE_OFFICE_PROJECT')) ?? '').trim() || null })
       eventsReady = true
+      if (me.role) {
+        const r: Roster = { role: me.role, lead: me.lead ?? null, cap: me.cap ?? null, project: me.projectManual ?? rootOf(me.project) ?? null }
+        if (JSON.stringify(r) !== JSON.stringify(roster && { role: roster.role, lead: roster.lead, cap: roster.cap, project: roster.project })) await writeRoster($, me.id, r)
+      }
       await refreshUsage($)
       await saveDesk($)
       // only a name the engine lost (kept on the desk) goes back through /rename; every save of this file reloads the mod in every session
@@ -1910,6 +1943,15 @@ export const register: Register = on => {
         if (moved) { me.cwd = cwd; me.label = basename(cwd) }
         const branch = await branchOf($, me.cwd)
         if (moved || branch !== me.branch) { me.branch = branch; await setProject($) }
+        // a roster written after this session loaded (a team put back by hand) takes effect without a restart
+        if (!me.role) {
+          const r = await readRoster($, me.id)
+          if (r && !r.dismissedAt) {
+            Object.assign(me, { role: r.role, lead: r.lead, cap: r.cap })
+            if (me.projectManual == null && r.project) me.projectManual = r.project
+            await setProject($)
+          }
+        }
         const named = await sessionTitle($)
         if (handingTitle && (named === handingTitle.title || Date.now() - handingTitle.at > 30 * 60_000)) handingTitle = null
         if (named && !handingTitle && named !== me.title) { me.title = named; await setProject($) }
@@ -1969,6 +2011,8 @@ export const register: Register = on => {
       } catch { /* half-written */ }
     }
     if (!found) return { deny: `No member named "${name}" on your team is in the office.` }
+    const r = await readRoster($, found.id)
+    await writeRoster($, found.id, { role: 'member', lead, cap: null, project: team, ...r, dismissedAt: Date.now() })
     await $.fs.write(inboxPath(found.id), JSON.stringify({ instruction: '/exit', instructionAt: Date.now() }))
     logEvent($, 'dismiss', { project: team, name })
     return { result: `"${name}" is told to leave; its desk clears within a few seconds.` }

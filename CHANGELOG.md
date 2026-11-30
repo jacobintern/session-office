@@ -62,6 +62,12 @@ under **Unreleased**.
 
 ### Fixed
 
+- Two answers routed to the same member now reach it as one message; the
+  second used to overwrite the first before the member took it.
+- A team survives a reboot: leads and members keep their role, lead and project
+  in a roster (`~/.claude/office/team/`) that outlives the desk file, so a
+  resumed session takes its place back. A member dismissed (or fired from the
+  page) leaves again, tab and all, if it is resumed.
 - The Codex panel's default folder is the first of `newSessionDirs` (or `~`),
   not a folder from the author's machine.
 - A section headed like the decisions but not it ("## 要你決定的") is no longer
