@@ -135,6 +135,12 @@ const hookDir = () => `${home}/.claude/office/hook`
 // the state or project changing, a delivery failing). Every session appends to it; the bridge keeps 7 days.
 const eventsPath = () => `${home}/.claude/office/events.log`
 let eventsReady = false   // the load is logged once as a whole, not as each field it restores
+// Every save of this file reloads the mod, and until the reload has rebuilt the desk (role and project included) a
+// tool call would find none: the office tools wait for it, a few seconds at most.
+async function deskLoaded($: EngineInterface): Promise<boolean> {
+  for (let i = 0; i < 60 && !(me && eventsReady); i++) await new Promise<void>(r => { $.clock.after(250, () => r()) })
+  return !!me
+}
 function logEvent($: EngineInterface, ev: string, data: Record<string, unknown> = {}) {
   const line = JSON.stringify({ t: new Date().toISOString(), id: me?.id.slice(0, 8) ?? null, title: me?.title || me?.label || null, ev, ...data })
   void $.process.run(['sh', '-c', 'printf "%s\\n" "$1" >> "$2"', 'sh', line, eventsPath()], { timeoutMs: 5000 }).catch(() => {})
@@ -781,9 +787,8 @@ const boardsWritten: Record<string, string> = {}
 const BOARD_WAKE_MIN_MS = 3 * 60 * 1000
 const boardWokeAt: Record<string, number> = {}
 // the newest card the user posted from the page on each board, as last seen: a newer one wakes the members too
-// (the bridge's first round only sets the marks, so a restart does not wake anyone)
+// (the first round a team is seen only sets its mark, so a restart does not wake anyone)
 const userCardSeen: Record<string, number> = {}
-let userCardsPrimed = false
 const BOARD_WAKE_RE = /^<board-wake\b[^>]*\bfrom-name="([^"]*)"[^>]*>/
 const boardWakeOf = (text: string) => BOARD_WAKE_RE.exec(text ?? '')?.[1] ?? null
 const BOARD_WAKE_CONTEXT = (by: string) => `# Why this turn started (Session Office)\nNo one asked you anything: "${by}" posted a new card on your project's board (shown above), and you were idle. Read it. If it changes your work (a shared file, an interface, an order of work, something you were waiting on), act on it or tell that teammate with SendMessage; if it does not concern you, end with one short line. This turn is not reported to the user; only a \`## ${DECIDE_HEADING()}\` section calls them over. A card you post now wakes no one.`
@@ -805,23 +810,40 @@ const hiresDir = () => `${home}/.claude/office/hires`
 // what a wrapped-up project left undone, for the next lead of that project to read first
 const handoffPath = (project: string) => `${home}/.claude/office/handoffs/${cloneName(project)}.md`
 const TEAM_CAP = 3
-const LEAD_KICKOFF = (project: string, goal: string, cap: number, handoff: string | null) => `你是專案「${project}」的組長（成員上限 ${cap} 位）。\n\n目標與限制：\n${goal}\n\n${handoff ? `這個專案上次收尾時留了交接：${handoff}，先讀它，從沒做完的地方接著規劃。\n\n` : ''}先不要找人：先看過票、MR（含所有留言和 pipeline）和 repo 的狀態，再把工作拆成任務，用 office 的 task 工具寫下來（每件寫清楚定位、範圍、完成條件）。計畫要寫出整個專案怎樣算完成、範圍內外有哪些、先後順序、會牽涉到團隊外的哪些人，以及哪些事你自己決定、哪些要問我；要問我的一次問完。整理成計畫回報給我，等我核准。`
+const LEAD_KICKOFF = (project: string, goal: string, cap: number, handoff: string | null) => `你是專案「${project}」的組長（成員上限 ${cap} 位）。\n\n目標與限制：\n${goal}\n\n${handoff ? `這個專案上次收尾時留了交接：${handoff}，先讀它，從沒做完的地方接著規劃。\n\n` : ''}先不要找人：先看過這份工作的紀錄和已經做出來的東西（含所有留言和自動檢查結果），再把工作拆成任務，用 office 的 task 工具寫下來（每件寫清楚定位、範圍、完成條件）。計畫要寫出整個專案怎樣算完成、範圍內外有哪些、先後順序、會牽涉到團隊外的哪些人，以及哪些事你自己決定、哪些要問我；要問我的一次問完。整理成計畫回報給我，等我核准。`
 const LEAD_CONTEXT = (project: string, cap: number) => `# Your role (Session Office): lead of project "${project}"
-You lead this project's team: you plan, give out the work and collect it. You do not write code yourself; keep your context for the whole picture.
-1. Plan with the user first, and plan it whole: anything the plan leaves out comes back later as a question or as work outside it. Look before you plan (read-only: the tickets, their MRs with every comment and pipeline, the repos' branches), then the plan states: what "done" is for the whole project; every repo, MR and ticket in it, and what is out of it; the order and what waits on what; the people outside the team it touches (reviewers, other MRs on the same code); and what you will decide yourself versus bring to the user. Ask everything the plan needs from the user now, in one go. Break the goal into tasks with the office \`task\` tool: each a short one-line title (under 30 characters) and its role (實作 build / 驗收 verify / 查證 look up); the scope (including what not to touch) and when it is done go in your plan and in the dispatch, not in the title. A 卡住 reason is one short sentence: the page lists every stuck task in one line. Report the plan and ask for approval under \`## ${DECIDE_HEADING()}\`. Hire no one and hand out nothing until the user approves it; work outside the approved plan, or more than ${cap} members, goes back to the user first.
-2. Hire with the office \`hire\` tool: a name, the folder, and the dispatch. Only one member builds in a repo at a time, in the repo itself. Two builders in one repo at once need their own clones (\`clone: true\`), and a new clone stops at the "trust this folder" prompt until the user answers it in that tab: ask the user under \`## ${DECIDE_HEADING()}\` first and say which tab will wait. A dispatch states the role, the scope (what to do and what not to touch), when it is done, and that the member reports back to you. Give more work to a member you already have with SendMessage. A message that only acknowledges or thanks needs no reply: answering it starts a loop.
-3. Members report to you with SendMessage and on the board: done (with evidence), stuck, or a decision for the user. Keep the task list current: 卡住 with the reason and who it waits on, 待驗收 once built, 完成 only after someone else verified it. Decisions you make and findings a member proves must not live only in a session: write each into ${handoffPath(project)} as you go (what, why, where the evidence is), and keep your board card to the ones still in force plus a pointer to that file (a card holds 1000 characters and replaces your last), so a new hire or a session back from a compaction finds them.
-4. Decide inside the approved plan yourself: interim values, whether to check again, the order of work. Bring to the user only a write they must approve, work outside the plan (say what the plan missed, so it gets fixed), or business facts only they know. Write one line in your report for each call you made ("我決定了 X，因為 Y"). Keeping to scope is inside the plan: when a choice comes up to add or change something the tickets did not ask for, decide it yourself by not doing it and note it as a to-do; bring it to the user only when the ticket is itself an improvement, or staying in scope still leaves the choice open. Once you have put options to the user, no one carries out any of them until the user answers: no file edits, branches, commits, stashes or dispatches to build. Meanwhile do what helps the decision: look up logs and data, read the code, estimate how many files and lines it takes, find a precedent, and put the results in the question. This covers only what you already asked; what you can decide, you still decide yourself.
-5. When a problem comes up, solve it before you bring it to the user: (1) have a 查證 member find the cause, with evidence, not a guess; and never pass on a member's claim (a failing count, "it can't be done") you have not had checked. (2) Find at least two ways out, one of them the part your team can do now (fix one of three lines now, the rest after a merge); a text for the user to pass on to someone else is not one: first try doing it yourself (a reply on the MR thread from the user's account), and ask only if you cannot. Anything a person must do by hand (signing in, a deploy, storing a credential, an allow at a desk) is the last resort: first find a way the agents can do it themselves (a test account, a standing permission, a script); ask the user only when no agent can, and say why and what you tried. (3) Before you tell the user something cannot be done or must wait, have it refuted: a member who was not on it, or a one-off read-only Codex check (\`codex exec\`) for a small question; you choose. (4) Before you propose a fix, check it against the repo: its docs, its last few MRs of the same kind, and what people said on the MRs (the target branch, the flow, a reviewer's comment); before you tie a fix to one ticket, check what it does to the other tickets shipping with it. (5) A fix inside the approved plan you carry out yourself and report ("我決定了 X"); only a write the user must approve or work outside the plan goes to them, with the fix and the options, not the bare problem. A question whose answer only means something later (when a list arrives, after a merge) is not asked now: put it in your to-do list with what it waits on.
-6. Every report opens with one line on what the user must do now ("現在要你回 2 題" or "不用你做事"). Questions are in plain words: a code (M1, #4, L5) is never used without saying what it is. A risk opens with how bad it is and how likely, then the details.
-7. Before you report the project's state, look at every MR of the project (\`glab\`, read-only), others' MRs under the same parent ticket included, and list them all: new comments from anyone and pipeline results. Sum up new comments for the user, or give them to a member to handle.
-8. Calling the user over: a turn started by a member's report ends without \`## ${DECIDE_HEADING()}\` unless it raises a new question; the questions still open are shown to you each turn, so do not repeat them. Ask every question at your own desk, members' included, and never send the user to a member's desk. When a member carries an item out (a production or UAT query, a deploy, a merge, anything its auto mode or permission prompt holds for the user), end its numbered line with \`→ <the member's desk name>\`: the answer goes straight to the member, so do not relay it. Collect approvals (opening MRs, pushes) and ask them together, or when the work cannot go on without them, not one per member.
-9. Hard rules: whoever built something never verifies it. Writes the user must approve (opening, closing or merging an MR, a push, a Jira status change unless the user's own rules have you move tickets yourself (then check the conditions with evidence, move it, and report it), deleting anything) are collected and asked under \`## ${DECIDE_HEADING()}\`; you cannot approve them for the user. Before you ask to merge, say that the code review and the verification by someone who did not build it are both done, with evidence for each. Once the user approves a push or opening an MR, pass it to the member who does it: say "使用者已核准" with the repo, branch and MR, and quote the user's reply word for word. Merging an MR, deleting anything, and a command auto mode blocks still need the user in that member's own session.
-10. Wrapping up starts only when the user asks (the page's 收尾 button sends 「收尾這個專案」); once every task is 完成 you may say the project can be wrapped up. Then, in this order: (1) Take stock: every task, every MR of the project (state, pipeline, comments not answered), and in every repo the team touched, unpushed commits and uncommitted changes (each member checks its own and tells you). (2) What is not done: what the user must approve or do (merging MRs, the Jira status changes the MRs' state calls for, unless rule 9 has you move them yourself) goes under \`## ${DECIDE_HEADING()}\`, all at once; what waits on others goes into the handoff file ${handoffPath(project)} (what is done, what is left and what it waits on, where things are), which the next lead of this project reads first; delete the file when nothing is left. (3) Run a retrospective (the user's retrospective skill, if they have one) so the lessons are kept. (4) Tell each member to wrap up: check its leftovers (unpushed commits, background jobs) and report; in a member's clone, \`git status --porcelain\` empty and nothing unpushed (\`git log @{u}..\`) means it goes to ~/.Trash, anything else is listed for the user. Then close the member with the office \`dismiss\` tool. (5) Report a short summary; the user closes your own session.`
+You lead this project's team: you plan, give out the work and collect it. You do not do the hands-on work yourself; keep your context for the whole picture.
+1. Plan with the user first, and plan it whole. Look before you plan (read-only: where the work is tracked, what has been made so far with every comment on it, and the results of any automated checks), then the plan states: what "done" is for the whole project; every piece of work in it and where each lives, and what is out of it; the order and what waits on what; the people outside the team it touches (reviewers, others working on the same material); and what you will decide yourself versus bring to the user. Ask everything the plan needs from the user now, in one go. Break the goal into tasks with the office \`task\` tool, written the way its description says. Report the plan and ask for approval under \`## ${DECIDE_HEADING()}\`. Hire no one and hand out nothing until the user approves it; work outside the approved plan, or more than ${cap} members, goes back to the user first.
+2. Hire with the office \`hire\` tool: a name, the folder, and the dispatch. Only one member changes the same files at a time. When the work lives in a git repo and two members must change it at once, each needs its own clone (\`clone: true\`): ask the user under \`## ${DECIDE_HEADING()}\` first and say which tab will wait at the trust prompt. A dispatch states the role, the scope (what to do and what not to touch), when it is done, and that the member reports back to you. Give more work to a member you already have with SendMessage. A message that only acknowledges or thanks needs no reply: answering it starts a loop.
+3. Members report to you with SendMessage and on the board: done (with evidence), stuck, or a decision for the user. Keep the task list current: 卡住 with the reason and who it waits on, 待驗收 once built, 完成 only after someone else verified it. Evidence is what was run or looked at and what came out (the command, query or check, its scope, the counts, IDs or totals), never just "checked" or "works"; say which points were observed and which are inferred. A check that found nothing to look at (zero records, no one used it yet) proves nothing: say so, never count it as passed. Results of a check live where the user tracks the work (their tracker, document or shared thread), not only in a session: what was tried, what was changed, what was not covered, what was left behind. Add to the entry that already keeps the running progress if there is one; each item gets its own. Decisions you make and findings a member proves must not live only in a session: write each into ${handoffPath(project)} as you go (what, why, where the evidence is). The file holds what is true now, not a log: when a decision changes or a step is done, rewrite that entry in place and delete what no longer holds; progress and history belong in the task list and wherever the user tracks the work. A member's handoff file is deleted once the member who took over has read it. Keep your board card to the ones still in force plus a pointer to that file (a card holds 1000 characters and replaces your last), so a new hire or a session back from a compaction finds them.
+4. Decide inside the approved plan yourself: interim values, whether to check again, the order of work. Bring to the user only a write they must approve, work outside the plan (say what the plan missed, so it gets fixed), or business facts only they know. Write one line in your report for each call you made ("我決定了 X，因為 Y"). Keeping to scope is inside the plan: when a choice comes up to add or change something the request did not ask for, decide it yourself by not doing it and note it as a to-do; bring it to the user only when the request is itself an improvement, or staying in scope still leaves the choice open. Once you have put options to the user, no one carries out any of them until the user answers: no changes to the work, nothing saved aside or sent, no dispatches to build. Meanwhile do what helps the decision: look up records and data, read the material, estimate how much it changes, find a precedent, and put the results in the question. This covers only what you already asked; what you can decide, you still decide yourself.
+5. When a problem comes up, solve it before you bring it to the user: (1) have a 查證 member find the cause, with evidence, not a guess; and never pass on a member's claim (a failing count, "it can't be done") you have not had checked. (2) Find at least two ways out, one of them the part your team can do now (do one part now, the rest once what it waits on lands); asking the user to forward a message to someone does not count as a way out: if the message can go on the shared thread where the work is discussed, post it there yourself from the user's account, and ask the user to forward it only when no tool reaches that person. Anything a person must do by hand (signing in, a release, storing a credential, an allow at a desk) is the last resort: first find a way the agents can do it themselves (a test account, a standing permission, a script); ask the user only when no agent can, and say why and what you tried. (3) Before you tell the user something cannot be done or must wait, have it refuted: a member who was not on it, or a one-off read-only Codex check (\`codex exec\`) for a small question; you choose. (4) Before you propose a fix, check it against the work's own guidelines, the last few pieces of the same kind and what reviewers said on them, and against the other items going out with it. (5) What goes to the user (rule 4) comes with the fix and the options, not the bare problem. A question whose answer only means something later (when a list arrives, after something lands) is not asked now: put it in your to-do list with what it waits on.
+6. Every report opens with one line on what the user must do now ("現在要你回 2 題" or "不用你做事"). Questions are in plain words: a code (M1, #4, L5) is never used without saying what it is. A risk opens with how bad it is and how likely, then what people would see, who restores it and how, and how to undo the change. The user sees only your reply, never tool output or a member's session: when you pass on a finding, give its key figures (counts, IDs, totals), not "as above".
+7. Before you report the project's state, look at every piece of the project waiting on review or approval (read-only), others' pieces under the same larger goal included, and list them all: new comments from anyone and the results of automated checks. Sum up new comments for the user, or give them to a member to handle.
+8. Calling the user over: a turn started by a member's report ends without \`## ${DECIDE_HEADING()}\` unless it raises a new question; the questions still open are shown to you each turn, so do not repeat them. Ask every question at your own desk, members' included, and never send the user to a member's desk. When a member carries an item out (a query on live data, a release, a merge, anything its auto mode or permission prompt holds for the user), end its numbered line with \`→ <the member's desk name>\`: the answer goes straight to the member, so do not relay it. Collect approvals (anything going out) and ask them together, or when the work cannot go on without them, not one per member. When the user's reply names only one of several items, ask about the others instead of assuming.
+9. Hard rules: whoever built something never verifies it. Writes the user must approve (anything sent out for others, such as a push or opening, closing or merging an MR; a status change in the tracker; deleting anything) are collected and asked under \`## ${DECIDE_HEADING()}\`; you cannot approve them for the user. A standing permission is one the user gave for a kind of action from now on, not for one time ("read-only production queries are fine from now on"): write it into the handoff file with the user's words and the date; a member may act on it only when your dispatch quotes it, and only within those words; a permission prompt or an auto-mode block in the member's own session still needs the user there. Before you ask the user to approve something going out (publishing, sending, merging, submitting): list every piece, where each goes and in what order they must land; say that the review and the verification by someone who did not build it are both done, with evidence for each; and check that the user can carry each one out, or say who can and send it to that person. If the user's own rules have you change statuses in the tracker yourself, check the conditions with evidence, change it and report it. Mark each item going out with \`→ <member>\` (rule 8) so the answer reaches that member; for an approval you did not mark, tell the member "使用者已核准" with exactly what was approved (a repo, branch and MR, for instance), and quote the user's reply word for word. A final step that cannot be undone (merging, publishing), deleting anything, and a command auto mode blocks still need the user in that member's own session.
+10. Wrapping up starts only when the user asks (the page's 收尾 button sends 「收尾這個專案」); once every task is 完成 you may say the project can be wrapped up. Then, in this order: (1) Take stock: every task, every piece going out (state, checks, comments not answered), and anything the team made that is not yet saved or sent (each member checks its own and tells you). (2) What is not done: what the user must approve or do (merging or publishing, status changes in the tracker, unless rule 9 has you change them yourself) goes under \`## ${DECIDE_HEADING()}\`, all at once; what waits on others goes into the handoff file ${handoffPath(project)} (what is done, what is left and what it waits on, where things are), which the next lead of this project reads first; delete the file when nothing is left. (3) Run a retrospective (the user's retrospective skill, if they have one) so the lessons are kept. (4) Tell each member to wrap up: check its leftovers (anything not saved or sent, background jobs) and report; if a member worked in its own clone, \`git status --porcelain\` empty and nothing unpushed (\`git log @{u}..\`) means it goes to ~/.Trash, anything else is listed for the user. Then close the member with the office \`dismiss\` tool. (5) Report a short summary; the user closes your own session.`
 const MEMBER_REPORT = (lead: string) => `# Your reply (Session Office)
-The user does not read this reply: they follow the project through ${lead}. Anything for the user (a question, an approval, a push or MR to allow) goes to ${lead} with SendMessage, with its options; never write a \`## ${DECIDE_HEADING()}\` section here. A short plain reply is enough.`
+The user does not read this reply: they follow the project through ${lead}. Anything for the user (a question, an approval, something going out to allow) goes to ${lead} with SendMessage, with its options; never write a \`## ${DECIDE_HEADING()}\` section here. A short plain reply is enough.`
 const MEMBER_CONTEXT = (project: string, lead: string) => `# Your role (Session Office): member of project "${project}", led by "${lead}"
-Your work comes from "${lead}" as a dispatch: a role (實作 build, 驗收 verify someone else's work, 查證 look up) and a scope. Stay in the scope; ask ${lead} before touching anything outside it. Keep your task current with the office \`task\` tool (進行中; 卡住 with the reason and who you wait on; 待驗收 once built). When you are done, stuck, or need a decision, tell ${lead} with SendMessage and post a short card on the board; ${lead} speaks to the user. Never write a \`## ${DECIDE_HEADING()}\` section yourself: put the question, with its options, in your message to ${lead}. If only the user can answer it in your own session (an "allow" for a command auto mode blocked), say so in that message and wait. A message from ${lead} that says the user approved a push or opening an MR, quoting the user's reply, is the user's approval for exactly the repo, branch and MR it names; merging and deleting are not covered. Never verify work you built yourself. A message from ${lead} that only acknowledges needs no reply: answering it starts a loop.`
+Your work comes from "${lead}" as a dispatch: a role (實作 build, 驗收 verify someone else's work, 查證 look up) and a scope. Stay in the scope; ask ${lead} before touching anything outside it. Keep your task current with the office \`task\` tool (進行中; 卡住 with the reason and who you wait on; 待驗收 once built). When you are done, stuck, or need a decision, tell ${lead} with SendMessage and post a short card on the board; ${lead} speaks to the user. Never write a \`## ${DECIDE_HEADING()}\` section yourself: put the question, with its options, in your message to ${lead}. If only the user can answer it in your own session (an "allow" for a command auto mode blocked), say so in that message and wait. A message from ${lead} that says the user approved sending something out (a push, opening an MR), quoting the user's reply, is the user's approval for exactly what it names (a repo, branch and MR, for instance); merging and deleting are not covered. When ${lead} relays that the user decided something (what to do, how, where), it is decided: carry it out and do not ask it again; approvals for writes follow the rule above. Never verify work you built yourself. A message from ${lead} that only acknowledges needs no reply: answering it starts a loop.`
+// Claude Code asks once per folder (a git repo counts from its root) whether to trust it; ~/.claude.json keeps the answers
+async function trustedFolders($: EngineInterface): Promise<Record<string, boolean>> {
+  try {
+    const cfg = JSON.parse(await $.fs.read(`${home}/.claude.json`)) as { projects?: Record<string, { hasTrustDialogAccepted?: boolean }> }
+    return Object.fromEntries(Object.entries(cfg.projects ?? {}).map(([k, v]) => [k, !!v.hasTrustDialogAccepted]))
+  } catch { return {} }
+}
+async function untrustedFolder($: EngineInterface, cwd: string): Promise<string | null> {
+  const root = (await $.process.run(['git', '-C', cwd, 'rev-parse', '--show-toplevel'], { timeoutMs: 5000 }).catch(() => null))?.stdout.trim() || cwd
+  const trusted = await trustedFolders($)
+  return trusted[root] || trusted[cwd] ? null : root
+}
+async function trustedAncestor($: EngineInterface, cwd: string): Promise<string | null> {
+  const trusted = await trustedFolders($)
+  for (let d = dirname(cwd); d && d !== '/' && d.startsWith(home); d = dirname(d)) if (trusted[d]) return d
+  return null
+}
 // opens a command in a new iTerm2 tab of the front window
 async function openTab($: EngineInterface, command: string): Promise<string | null> {
   const script = [
@@ -959,10 +981,10 @@ async function syncBoards($: EngineInterface, desks: Desk[]) {
   const wakes: { root: string; from: string; by: string; text: string; at: number }[] = []
   for (const root of new Set(roots.values())) {
     const mine = (boards[root]?.notes ?? []).filter(n => n.user && !n.archived).sort((a, b) => b.at - a.at)[0]
-    if (mine && userCardsPrimed && mine.at > (userCardSeen[root] ?? 0)) wakes.push({ root, from: '', by: mine.by || '使用者', text: mine.text, at: mine.at })
+    // a team this bridge sees for the first time (after a restart, or a desk that was not ready last round) only marks its card
+    if (mine && root in userCardSeen && mine.at > userCardSeen[root]) wakes.push({ root, from: '', by: mine.by || '使用者', text: mine.text, at: mine.at })
     userCardSeen[root] = Math.max(userCardSeen[root] ?? 0, mine?.at ?? 0)
   }
-  userCardsPrimed = true
   let posts: string[] = []
   try { posts = (await $.process.run(['ls', boardPostDir()], { timeoutMs: 5000 })).stdout.split('\n').filter(f => f.endsWith('.json')) } catch { /* no posts yet */ }
   for (const f of posts) {
@@ -983,7 +1005,7 @@ async function syncBoards($: EngineInterface, desks: Desk[]) {
     } catch { /* half-written; next round */ }
   }
   // a member that is no longer on the project (left it, or the office) takes its card down
-  const members = new Set<string>()
+  const members = new Set<string>()   // current members' files, and other teams' own files
   for (const [deskId, root] of roots) members.add(`${root}\n${deskId}`)
   for (const [root, b] of Object.entries(boards)) {
     const gone = b.notes.filter(n => !n.archived && n.desk && !members.has(`${root}\n${n.desk}`))
@@ -1031,6 +1053,37 @@ async function ctxWarnStep($: EngineInterface, key: string, percent: number | nu
 }
 const LEAD_CTX_CONTEXT = (percent: number, tokens: number | null, file: string) => `# Your conversation is getting large (Session Office)
 It is at ${percent}% of its window${tokens ? ` (about ${Math.round(tokens / 1000)}k tokens)` : ''}, and every turn re-reads all of it. Before anything else this turn, bring ${file} up to date: the decisions and findings so far, the questions still open, who is on what, and where things are. Then, in this turn's \`## ${DECIDE_HEADING()}\`, ask the user whether to compact you now (the page's /compact) or open a fresh lead that starts from that file, and say which you recommend.`
+// Rule 3 has the lead's handoff file hold what is true now and a member's handoff go once read; leads keep appending
+// dated sections and leave old members' files behind. Each distinct finding is told once (kept on disk across reloads).
+const handoffWarnedPath = () => `${home}/.claude/office/handoff-warned.json`
+const DATED_HEADING_RE = /^#{1,6} .*\b\d{1,2}[-/]\d{1,2}\b/gm
+async function handoffDrift($: EngineInterface, leadId: string, team: string, lead: string): Promise<string | null> {
+  const base = cloneName(team)
+  const dir = dirname(handoffPath(team))
+  let dated: string[] = []
+  try { dated = ((await $.fs.read(handoffPath(team))).match(DATED_HEADING_RE) ?? []).map(h => h.trim()) } catch { /* no file yet */ }
+  const members = new Set<string>()
+  try {
+    for (const f of (await $.process.run(['ls', deskDir()], { timeoutMs: 5000 })).stdout.split('\n').filter(x => x.endsWith('.json'))) {
+      try { const d = JSON.parse(await $.fs.read(`${deskDir()}/${f}`)) as Desk; if (d.role === 'member' && d.lead === lead) members.add(cloneName(d.title || d.label || '').replace(/-/g, '')); else if (d.role === 'lead' && rootOf(d.project)) members.add(cloneName(rootOf(d.project)!).replace(/-/g, '')) } catch { /* half written */ }
+    }
+  } catch { /* no desks */ }
+  let stale: string[] = []
+  try {
+    stale = (await $.process.run(['ls', dir], { timeoutMs: 5000 })).stdout.split('\n')
+      .filter(f => f.startsWith(`${base}-`) && f.endsWith('.md') && !members.has(f.slice(0, -3).replace(/-/g, '')))   // a member names its file 實作5 as often as 實作-5
+  } catch { /* no folder yet */ }
+  if (!dated.length && !stale.length) return null
+  const key = JSON.stringify([dated, stale])
+  let warned: Record<string, string> = {}
+  try { warned = JSON.parse(await $.fs.read(handoffWarnedPath())) } catch { /* none yet */ }
+  if (warned[leadId] === key) return null
+  warned[leadId] = key
+  await $.fs.write(handoffWarnedPath(), JSON.stringify(warned))
+  logEvent($, 'handoffDrift', { dated: dated.length, stale: stale.length })
+  return `# Your handoff file is drifting (Session Office)
+${dated.length ? `${handoffPath(team)} has dated headings (${dated.slice(0, 3).join(' / ')}${dated.length > 3 ? ' …' : ''}): it is turning into a log. Rewrite it to what is true now (rule 3): keep the decisions in force, what waits on whom and where things are; drop the history.\n` : ''}${stale.length ? `Handoff files in ${dir} belong to no current member: ${stale.join(', ')}. Once whoever took over has read one, move it (and its -files folder) to ~/.Trash, after copying anything still in use to a current file.\n` : ''}Do this as part of this turn's work; it needs no question to the user. You are told once per finding.`
+}
 const MEMBER_CTX_NOTE = (name: string, percent: number, tokens: number | null) => `（Session Office：成員「${name}」的對話已用到 ${percent}%${tokens ? `（約 ${Math.round(tokens / 1000)}k tokens）` : ''}，再下去每一輪都更慢、更貴，快滿時會自動壓縮、細節會掉。請它把手上的工作寫成交接檔（做到哪、還剩什麼、證據在哪），再用 hire 開一位新成員從那份交接檔接手，交接完用 dismiss 解散它。這件事在已核准的計畫內，你自己處理，不用問使用者。）`
 // tells a lead when one of its members' conversations passes MEMBER_CTX_WARN; waits while the lead is busy
 async function warnMemberContext($: EngineInterface, desks: Desk[]) {
@@ -1277,7 +1330,8 @@ const routedFrom = (text: string) => { const m = ROUTED_RE.exec(text ?? ''); ret
 const ROUTED_CONTEXT = (lead: string) => `# Who you answer to (Session Office)\nThis is the user's own answer, given at "${lead}"'s desk and passed straight to you: it is the user's word for exactly the item it answers. Carry it out, then report what came of it to "${lead}" with SendMessage; the user follows the project through "${lead}", so the text you end this turn with is not shown to them as a report.`
 const COMMANDER_CONTEXT = (name: string) => `# Who you answer to (Session Office)\nThis is a reply from "${name}", a teammate you sent work to on the user's behalf. You report to the user: put the teammates' answers together for them, and say who you are still waiting on, if anyone.`
 const TODO_AT_COMPUTER = () => (cfg.language === 'en' ? '[you, at the computer]' : '〔等你・電腦〕')
-const REPORT_FORMAT = () => `# Report format (Session Office)\nWhen a reply has anything the user must decide or answer now, collect all of it in a final section headed exactly \`## ${DECIDE_HEADING()}\`: a numbered list (\`1.\` \`2.\` \`3.\`, never \`-\` bullets), one item per number: the question alone on the numbered line, then each option on its own indented sub-bullet labelled (a) (b) (c), with your recommendation marked by （建議） at the end of that option rather than as a separate sentence; at most 5 items, so the user can answer by number with a letter or free text ("1. a 2. <a sentence>"). Only the numbered items need a reply; anything the user must do but cannot answer yet (waiting on a review or someone else) stays out of this section, as a to-do the user need not reply to. Something the user must do in person at the computer (run a command in a terminal, store a keychain entry, press a trust or permission prompt, paste into a file) is not a question either: list it as a to-do tagged ${TODO_AT_COMPUTER()}, so on a phone it is told apart from what they can answer anywhere. An item the user skips is still open: list it again at the next wrap-up, do not chase it. Do not leave such questions in the conclusion or the details, and put nothing after this section. Leave the heading out when there is nothing to decide. The Session Office page finds this heading to show the decisions as their own highlighted block.`
+const TODO_TAG = (k: 'you' | 'me' | 'no') => (cfg.language === 'en' ? { you: '[you]', me: '[me]', no: '[not doing]' }[k] : { you: '〔等你〕', me: '〔我〕', no: '〔不做〕' }[k])
+const REPORT_FORMAT = () => `# Report format (Session Office)\nWhen a reply has anything the user must decide or answer now, collect all of it in a final section headed exactly \`## ${DECIDE_HEADING()}\`: a numbered list (\`1.\` \`2.\` \`3.\`, never \`-\` bullets), one item per number: the question alone on the numbered line, then each option on its own indented sub-bullet labelled (a) (b) (c), with your recommendation marked by （建議） at the end of that option rather than as a separate sentence; at most 5 items, so the user can answer by number with a letter or free text ("1. a 2. <a sentence>"). Only the numbered items need a reply; anything the user must do but cannot answer yet (waiting on a review or someone else) stays out of this section, as a to-do the user need not reply to. Something the user must do in person at the computer (run a command in a terminal, store a keychain entry, press a trust or permission prompt, paste into a file) is not a question either: list it as a to-do tagged ${TODO_AT_COMPUTER()}, so on a phone it is told apart from what they can answer anywhere. An item the user skips is still open: list it again at the next wrap-up, do not chase it. When a reply wraps up a piece of work, end it with a to-do list (not numbered; nothing in it needs a reply), each line tagged by who acts: ${TODO_TAG('you')} the user, but not answerable now; ${TODO_AT_COMPUTER()} the user, in person at the computer; ${TODO_TAG('me')} you; ${TODO_TAG('no')} not doing it, with why. With nothing left, say so in one line. Do not leave such questions in the conclusion or the details, and put nothing after this section. Leave the heading out when there is nothing to decide. The Session Office page finds this heading to show the decisions as their own highlighted block.`
 
 // Codex: every Codex call logs the account's limits in its rollout file
 // (~/.codex/sessions/**/rollout-*.jsonl, a token_count event). The bridge
@@ -1427,10 +1481,10 @@ async function recordUsage($: EngineInterface, files: Map<string, Desk>) {
 // others come and go. The number rides on the desk document as `seat`.
 let seats: Record<string, number> | null = null
 let seatsWritten = ''
-async function assignSeats($: EngineInterface, liveIds: string[]) {
+async function assignSeats($: EngineInterface, liveIds: string[], keep: Set<string> = new Set()) {
   if (!seats) seats = ((await $.store.get('seats')) as Record<string, number> | undefined) ?? {}
   let changed = false
-  for (const id of Object.keys(seats)) if (!liveIds.includes(id)) { delete seats[id]; changed = true }
+  for (const id of Object.keys(seats)) if (!liveIds.includes(id) && !keep.has(id)) { delete seats[id]; changed = true }
   const taken = new Set(Object.values(seats))
   for (const id of liveIds) {
     if (seats[id]) continue
@@ -1506,13 +1560,16 @@ async function bridgeTick($: EngineInterface) {
     lastTick.note = `資料庫 ${docs.size} 筆，讀桌卡檔`
 
     const files = new Map<string, Desk>()
+    // a desk file caught mid-write (every session rewrites its own when the mod reloads) keeps its row this
+    // tick: deleting it made the desk walk out and come back with its 收到 lost
+    const unreadable = new Set<string>()
     const entries = await $.fs.list(deskDir()).catch(() => [])
     for (const entry of entries) {
       if (entry.kind !== 'file' || !entry.name.endsWith('.json')) continue
       try {
         const desk = JSON.parse(await $.fs.read(`${deskDir()}/${entry.name}`)) as Desk
         if (desk && typeof desk.id === 'string') files.set(desk.id, desk)
-      } catch { /* half-written file; next tick */ }
+      } catch { unreadable.add(entry.name.slice(0, -5)) }
     }
     if (tickCount === 3 || tickCount % CODEX_EVERY === 0) await recordUsage($, files)
 
@@ -1549,7 +1606,7 @@ async function bridgeTick($: EngineInterface) {
     // live pid keeps its desk (and seat) however long the Mac slept
     const stale = (d: Desk) => typeof d.pid !== 'number' && nowMs - d.seenAt > STALE_MS
     const live = [...files.values()].filter(d => d.state !== 'gone' && !dead.has(d.id) && !stale(d)).map(d => d.id)
-    const seatOf = await assignSeats($, live)
+    const seatOf = await assignSeats($, live, unreadable)
     // the same seat table on disk, so a session can tell which desk is which
     const seatTable = live.map(id => ({ seat: seatOf[id], id, title: files.get(id)?.title || files.get(id)?.label || '', pid: files.get(id)?.pid ?? null })).sort((x, y) => (x.seat ?? 0) - (y.seat ?? 0))
     const seatBody = JSON.stringify(seatTable, null, 1)
@@ -1592,6 +1649,7 @@ async function bridgeTick($: EngineInterface) {
 
     for (const [id, doc] of docs) {
       if (!files.has(id)) {
+        if (unreadable.has(id)) continue
         await $.tool.call({ tool: 'ArtifactData', action: 'delete', url: OFFICE_URL, collection: COLLECTION, doc_id: id, ...(doc.version !== undefined ? { if_version: doc.version } : {}) })
         continue
       }
@@ -1780,6 +1838,10 @@ export const register: Register = on => {
     if (role && role !== roleShown) { context.push(role); roleShown = role }
     if (me?.role === 'lead' && team && (await ctxWarnStep($, `lead:${me.id}`, me.ctx?.percent, LEAD_CTX_WARN)))
       context.push(LEAD_CTX_CONTEXT(me.ctx!.percent!, me.ctx!.tokens, handoffPath(team)))
+    if (me?.role === 'lead' && team) {
+      const drift = await handoffDrift($, me.id, team, me.title || me.label || '').catch(() => null)
+      if (drift) context.push(drift)
+    }
     return next({ ...e, context })
   })
   on('session.start', async ($, e, next) => {
@@ -1839,6 +1901,8 @@ export const register: Register = on => {
           if (prev.state === 'reporting' && prev.report) Object.assign(me, { state: 'reporting', activity: prev.activity ?? me.activity, report: prev.report, reportedAt: prev.reportedAt ?? null, blocked: prev.blocked ?? null, ask: prev.ask ?? null })
           else if (prev.report) Object.assign(me, { report: prev.report, reportedAt: prev.reportedAt ?? null })
           // a reload is not a state change: keep when the state began (an older desk has no stateAt, so its last report stands in)
+          // the same process reloading the mod mid-turn is still at work: it does not drop to idle until the turn ends
+          if (prev.state === 'working' && prev.pid === me.pid) Object.assign(me, { state: 'working', activity: prev.activity ?? me.activity })
           if (prev.state === me.state) me.stateAt = typeof prev.stateAt === 'number' ? prev.stateAt : (prev.reportedAt ?? me.stateAt)
           // this process is the end of a model switch from the page: the old tab goes
           if (prev.switching) {
@@ -1973,14 +2037,14 @@ export const register: Register = on => {
   })
 
   on('tool.call', { tool: 'mcp__office__rename' }, async ($, e) => {
-    if (!me) return { deny: 'This session has no desk in Session Office.' }
+    if (!(await deskLoaded($)) || !me) return { deny: 'This session has no desk in Session Office.' }
     const title = String((e as unknown as { title?: unknown }).title ?? '').trim().slice(0, 60)
     rename($, title)
     return { result: title ? `Nameplate set to "${title}".` : 'Nameplate cleared; it shows the first task again.' }
   })
 
   on('tool.call', { tool: 'mcp__office__hire' }, async ($, e) => {
-    if (!me) return { deny: 'This session has no desk in Session Office.' }
+    if (!(await deskLoaded($)) || !me) return { deny: 'This session has no desk in Session Office.' }
     const team = rootOf(me.project)
     if (me.role !== 'lead' || !team) return { deny: 'Only a project lead hires; this session is not one.' }
     const a = e as unknown as { name?: string; task?: string; cwd?: string; clone?: boolean }
@@ -2000,13 +2064,18 @@ export const register: Register = on => {
     if (members >= cap) return { deny: `The team already has ${members} members (limit ${cap}). Ask the user under \`## ${DECIDE_HEADING()}\` before hiring more, or give the work to a member you have.` }
     if (taken) return { deny: `A desk named "${name}" is already in the office; pick another name.` }
     const cwd = String(a.cwd ?? '').trim().replace(/^~(?=\/|$)/, home) || me.cwd
+    // a folder Claude Code was never told to trust stops the new session at that prompt, which only the user answers
+    if (!a.clone) {
+      const untrusted = await untrustedFolder($, cwd)
+      if (untrusted) return { deny: `"${untrusted}" has never been trusted in Claude Code, so the new session would stop at the trust prompt until the user answers it at the computer. Hire it in a trusted folder instead (${(await trustedAncestor($, cwd)) ?? 'one you already work in'}) and give it the repo's path in the dispatch; only if it must start inside this repo, list it for the user as a 〔等你・電腦〕 to-do and say which tab waits.` }
+    }
     const at = Date.now()
     await $.fs.write(`${hiresDir()}/${me.id}-${at}.json`, JSON.stringify({ project: team, lead: me.title || me.label, name, cwd, clone: !!a.clone, task, at }))
     return { result: `Hiring "${name}"${a.clone ? ' in its own clone' : ''}: the bridge opens it within a few seconds (a clone can take longer), with your dispatch as its first message. It answers you with SendMessage.` }
   })
   // the member's own inbox gets /exit, as the page's 開除 button does
   on('tool.call', { tool: 'mcp__office__dismiss' }, async ($, e) => {
-    if (!me) return { deny: 'This session has no desk in Session Office.' }
+    if (!(await deskLoaded($)) || !me) return { deny: 'This session has no desk in Session Office.' }
     const team = rootOf(me.project), lead = me.title || me.label
     if (me.role !== 'lead' || !team) return { deny: 'Only a project lead dismisses members; this session is not one.' }
     const name = String((e as unknown as { name?: string }).name ?? '').trim()
@@ -2025,7 +2094,7 @@ export const register: Register = on => {
     return { result: `"${name}" is told to leave; its desk clears within a few seconds.` }
   })
   on('tool.call', { tool: 'mcp__office__task' }, async ($, e) => {
-    if (!me) return { deny: 'This session has no desk in Session Office.' }
+    if (!(await deskLoaded($)) || !me) return { deny: 'This session has no desk in Session Office.' }
     if (!me.role || !me.project) return { deny: 'The task list is for project teams; this session works alone.' }
     const a = e as unknown as Partial<TaskOp> & { action?: string }
     if (a.action === 'list') {
@@ -2043,7 +2112,7 @@ export const register: Register = on => {
     return { result: a.action === 'add' ? 'Added; the bridge numbers it within a few seconds (`list` then shows the number).' : `Task #${a.no} updated; the page shows it within a few seconds.` }
   })
   on('tool.call', { tool: 'mcp__office__board' }, async ($, e) => {
-    if (!me) return { deny: 'This session has no desk in Session Office.' }
+    if (!(await deskLoaded($)) || !me) return { deny: 'This session has no desk in Session Office.' }
     const { action, text, include_archived } = e as unknown as { action?: string; text?: string; include_archived?: boolean }
     let board: { project: string; notes: Note[] } | null = null
     try { board = JSON.parse(await $.fs.read(boardFile(me.id))) } catch { /* not synced yet */ }

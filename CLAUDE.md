@@ -33,7 +33,7 @@ delivery, forward and context warning (`logEvent`), UTC, 7 days, this Mac only.
 - **bridge** — `bridgeTick` is the loop; `putMeta`, `assignSeats`, `runChecks`, `doctor`;
   teams: `forwardQuestions`, `warnMemberContext`, `openHires`.
 - **hooks** — `prompt.submit` adds `REPORT_FORMAT`, the board, `LEAD_CONTEXT` /
-  `MEMBER_CONTEXT` (once, as `roleShown` tracks), `OPEN_QUESTIONS_CONTEXT`
+  `MEMBER_CONTEXT` (once, as `roleShown` tracks), `handoffDrift`, `OPEN_QUESTIONS_CONTEXT`
   (`questionsLeft`); `turn.complete` sets the report, `asked` and `history`.
 
 ## page/session-office.html (one file: HTML, CSS, then one script)

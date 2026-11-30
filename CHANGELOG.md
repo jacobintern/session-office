@@ -14,6 +14,9 @@ under **Unreleased**.
   compact it or open a fresh lead. When a member's passes 60%, its lead is told
   to have it write a handoff and hire a fresh member. Each 10-point step warns
   once.
+- **Handoff drift reminder.** A lead whose handoff file grows dated headings
+  (a log, not what is true now), or whose team still has handoff files of
+  members no longer on it, is told once per finding to rewrite or clear them.
 - **稍後處理.** On a desk with open questions, the 收到 button becomes 稍後處理.
   The desk goes back to its seat with a 📌 on its nameplate, in the roster and
   in the overview, and its questions stay open. It queues again when it
@@ -21,6 +24,9 @@ under **Unreleased**.
 
 ### Changed
 
+- When the page sends an answer straight to a member, the note the lead gets
+  says it arrives within about half a minute, so the lead does not relay it
+  again when the member has not got it yet.
 - The READMEs, the manual and `docs/token-cost.md` cover project teams, the
   report window's parts, reads and 稍後處理, answering decisions, and the
   current token estimate (about US$2 a month).
@@ -57,11 +63,36 @@ under **Unreleased**.
   tickets itself, after checking the conditions with evidence.
 - Lead rules: once options are put to the user, no one carries any of them out
   until the user answers; meanwhile the team looks up what helps the decision.
+- Lead rules: evidence says what was observed and what is inferred, and a check
+  with nothing to look at is not a pass; results of a check are kept where the
+  user tracks the work; a risk says who restores it and how to undo it; findings
+  are passed on with their figures; standing permissions are recorded with the
+  user's words and quoted in dispatches; before anything goes out, every piece,
+  its destination, order and who can carry it out are listed.
+- Members carry out a decision the lead relays without asking it again.
+- Lead and member rules no longer assume software work: tickets, MRs, repos,
+  pipelines and `glab` became the work's record, pieces going out, the tracker
+  and automated checks; git clones stay, as a case for work kept in a repo.
+- The report format adds the to-do tags (〔等你〕〔我〕〔不做〕) beside 〔等你・電腦〕.
+- Lead rules tidied: evidence means what was run and what came out; the handoff
+  file holds what is true now, not a log, and a member's handoff is deleted once
+  read; how to find the other MRs under a parent ticket; pushes and MRs to open
+  are marked `→ <member>`; sentences the tools or other rules already cover are gone.
 - Lead rule 8 is shorter: sentences that only described what the page does
   on its own were dropped.
 
 ### Fixed
 
+- A lead no longer gets woken to read your board card again after the mod
+  reloads when the card has not changed.
+- A desk no longer walks out of the office and back, losing your 收到, when the
+  bridge reads its desk file while the session is rewriting it (every mod
+  reload rewrites them all).
+- `hire` refuses a folder Claude Code has never trusted, which would leave the new
+  member stuck at the trust prompt, and names the nearest trusted folder instead.
+- While the mod reloads, a working desk no longer shows idle, and the office
+  tools (`task`, `hire`, `dismiss`, `board`) wait for the desk instead of
+  answering that the session has none.
 - A member that gets your answer through the lead's desk (`→ <member>`) reports
   what came of it to the lead, not to you.
 - Two answers routed to the same member now reach it as one message; the
