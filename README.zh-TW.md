@@ -101,7 +101,7 @@ session ─(office mod)→ ~/.claude/office/desks/<id>.json
 | `/office` | 頁面網址、這個 session 的桌卡，以及設定檢查是否全部通過 |
 | `/office doctor` | 檢查設定、這個 session 的桌卡、bridge，以及這個 mod 的 hook 有沒有跑到（更高層的 plugin 可能跳過它） |
 | `/office name <文字>` | 設定桌牌（留空就清掉），session 標題會跟著換（它會執行 `/rename`；你自己打 `/rename` 桌牌也會跟著換）。也可以在頁面的回覆框打，或直接叫 session 自己改名 |
-| `/office project <文字>` | 這張桌子屬於哪個專案／話題（留空改回分支票號或 repo），同專案的 session 共用公佈欄。頁面「專案」列旁的 ✎ 也能改 |
+| `/office project <文字>` | 這張桌子屬於哪個專案／話題（留空改回分支票號或 repo），同專案的 session 共用公佈欄。頁面上只有專案小組的桌子有「專案」列、✎ 和公佈欄 |
 | `/office status` | bridge 最近一輪的狀況 |
 | `/office bridge` / `/office bridge off` | 讓這個 session 當 bridge，或取消 |
 

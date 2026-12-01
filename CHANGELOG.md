@@ -9,10 +9,28 @@ under **Unreleased**.
 
 ### Added
 
+- A lead that ran five or more commands or edits itself in one turn (its handoff
+  file aside) is told at its next prompt to give that work to a member
+  (`leadHandsOn` in the events log).
+- The lead rules name the lead's own tools (the office tools, messages, its
+  handoff file and board card) and give everything else to members; the rules
+  that had the lead look things up, post replies, change statuses and take
+  stock itself now have a member do it.
+- `docs/windows-edition.md`: design notes for running Session Office on
+  Windows (not built): what ties it to macOS today, a terminal interface to put
+  in front of iTerm2, and the order to build it in.
+- `install/deploy-mod.sh` puts `mod/` live at `~/.claude/office/live-mod` for a
+  `CLAUDE_CODE_PLUGIN_DIRS` setup, so editing the repository no longer reloads
+  every running session on each save.
+- `install/test-office.py` runs a desk of a test office through answers, pause,
+  reloads and background work, and checks its desk file.
+- `CLAUDE_OFFICE_DIR` runs a second, separate office (its own desks, config and
+  page) for testing the mod without touching the one in use.
 - **Context warnings for teams.** A lead whose conversation passes 30% of its
   window is told to bring its handoff file up to date and ask you whether to
   compact it or open a fresh lead. When a member's passes 60%, its lead is told
-  to have it write a handoff and hire a fresh member. Each 10-point step warns
+  to have it write a handoff, dismiss it, then hire a fresh member (dismissing
+  first, since a team at its member limit cannot hire). Each 10-point step warns
   once.
 - **Handoff drift reminder.** A lead whose handoff file grows dated headings
   (a log, not what is true now), or whose team still has handoff files of
@@ -83,8 +101,82 @@ under **Unreleased**.
 
 ### Fixed
 
+- The report format keeps the to-do list from growing without end: standing rules
+  stay out of it, a wait on something that may never happen is listed once, and
+  what a session can do now it does before wrapping up.
+- The page's usage no longer jumps back to an old reading after a mod reload: a
+  desk keeps the limits it last saw with their time, where the reload stamped an
+  idle desk's old numbers as new. The usage history drops, once, the readings
+  that were lower than one already seen in the same window.
+- A roster row with tags keeps its name readable: the tags and the seat line wrap
+  under it instead of squeezing it to one character a line.
+- An answer sent from the page settles the questions it answers even when the
+  mod reloads as the turn begins. The desk no longer shows them as unanswered
+  under the report that came after.
+- An effort picked on the page is for that session only again: it rides each
+  request instead of running `/effort`, which saved it as the default for new
+  sessions (a plugin may no longer write `settings.json` to put that back) and
+  left the desk at 執行 /effort.
+- Outside auto mode a question (AskUserQuestion) shows its options on the page,
+  not 允許／拒絕, and answering it there lets the permission hook stop waiting.
+- After `/clear` or `/resume` a reload no longer runs the last page instruction a
+  second time: the desk is read back by its process when the session id changed.
+- A member's question left in its own reply reaches its lead even when a board
+  card wakes the member right after; it is kept apart from the report.
+- A decisions section ends at the 待處理 list after it, so （沒有） followed by
+  that list clears the open questions instead of showing the list as one.
+- 英文小老師 puts the text back in the box when a translation fails.
+- 請它交接 no longer names a command that may not exist.
+- The English roster says "1 session".
+- A reload right after a desk changed state no longer drops that change from
+  the event log: a desk save now waits for the log lines still being written.
+- 允許／拒絕 on the page turn into 「到 terminal 按」 once the request is over 10
+  minutes old: the settings hook stops waiting for the page then, and a press
+  did nothing. A 允許／拒絕 that does not reach the database now says so, in
+  the desk's window and on the phone card, instead of failing silently. The
+  desk also keeps saying 等你確認權限 after those 10 minutes, while the dialog
+  is still open in its terminal; it used to go back to 等你回覆 as if nothing
+  were waiting.
+- A desk waiting on background work says which: the earliest task's description,
+  how long it has waited and how many more (「⏳ 已等 3 分 ＋1・Wait up to 10
+  minutes for …」), on one line under its name in the roster, cut with an
+  ellipsis. A background command's start time is taken when it is started.
+- A desk no longer walks over and straight back when a message reached it after
+  its turn's last request (a teammate's message, a page instruction, a prompt
+  typed in the terminal): that message starts the next turn, so the report is
+  kept as unread and the desk stays at work. Other reports come over at once.
+  A `turn` event records who started each turn (`by`).
+- A reply like 「按照建議修改」 or 「都照建議」 settles every open question, so the
+  page no longer asks them again.
+- A team member whose turn a lead started no longer walks over to you when the
+  mod reloads in the middle of that turn: who started the turn is kept on the desk.
+- Only your card and the lead's wake a team's idle members; members updating
+  their own cards no longer wake each other back and forth.
+- A paused turn reports that it was paused, instead of showing the previous
+  turn's report under the new task.
+- A mod reloaded as a turn begins picks the turn up at its first step, so 暫停
+  works and the desk shows it working.
+- A copy of the mod that a reload replaced stops writing the desk; a desk file had
+  been left with a run of NUL bytes by two writers at once.
+- A report is on disk before the turn ends, so a mod reload right after it no
+  longer puts the desk back to working.
+- A session whose start stalls says where (a `load-stalled` event) and goes on
+  logging its events, instead of logging nothing more.
+- A reply of just an option letter ("a") to several questions is held back with a
+  request for the item numbers, at every desk, not only for items bound for a member.
+- Questions carried over to a later report keep the numbers you saw them by, so
+  "2. a" still answers the same item.
+- Answering a desk's questions no longer replaces its task line with the answer.
+- A desk you just sent something to counts its working time from that moment, and
+  shows no 📌 while it works on your reply.
+- "Opened a new tab" under the list keeps its age current and goes away a minute
+  after the tab opened.
+- The manual says what the page does now: projects and boards are for project
+  teams, and the new-session form has no topic field.
 - A lead no longer gets woken to read your board card again after the mod
   reloads when the card has not changed.
+- An idle desk keeps showing what it last did after the mod reloads, instead
+  of 剛上線.
 - A desk no longer walks out of the office and back, losing your 收到, when the
   bridge reads its desk file while the session is rewriting it (every mod
   reload rewrites them all).

@@ -33,7 +33,7 @@ delivery, forward and context warning (`logEvent`), UTC, 7 days, this Mac only.
 - **bridge** — `bridgeTick` is the loop; `putMeta`, `assignSeats`, `runChecks`, `doctor`;
   teams: `forwardQuestions`, `warnMemberContext`, `openHires`.
 - **hooks** — `prompt.submit` adds `REPORT_FORMAT`, the board, `LEAD_CONTEXT` /
-  `MEMBER_CONTEXT` (once, as `roleShown` tracks), `handoffDrift`, `OPEN_QUESTIONS_CONTEXT`
+  `MEMBER_CONTEXT` (once, as `roleShown` tracks), `handoffDrift`, `leadHandsOn`, `OPEN_QUESTIONS_CONTEXT`
   (`questionsLeft`); `turn.complete` sets the report, `asked` and `history`.
 
 ## page/session-office.html (one file: HTML, CSS, then one script)
@@ -44,17 +44,37 @@ delivery, forward and context warning (`logEvent`), UTC, 7 days, this Mac only.
   `renderUnread` / `markRead` (reads), `routeAnswers` (`→ desk`), `send`, `instruct`.
 - **Side panels** — `renderRoster`, `projectOverview`, `openSpawn`, `openTutor`, `openAnalyst`, `bossCard`.
 
+## Testing in a separate office
+
+A second office keeps test desks off the page in use: its own folder with a
+`config.json` whose `officeUrl` is another published copy of the page. Start its
+bridge and desks with `CLAUDE_OFFICE_DIR=<folder> OFFICE_HOOK_DIR=<folder>/hook
+CLAUDE_CODE_PLUGIN_DIRS=<repo>/mod` (the bridge also `CLAUDE_OFFICE_BRIDGE=1`), in a
+folder already trusted. Start the bridge with `--permission-mode bypassPermissions`,
+not `--dangerously-skip-permissions`: the watchdog takes any process started with
+the latter for the live bridge and ends it as stuck. These sessions load the
+repository's `mod/`, so a save here reloads them, and only them.
+`install/test-office.py` drives one idle desk of a test office through the flows that
+break most often (answers, pause, reloads, background work) and checks its desk file.
+
 ## Shipping a change
 
-How each part goes live: README → Updating. Saving `register.tsx` reloads the mod
-in every running session, so the load path must be safe to run again, and a value
-read from the process environment must not override what the desk saved since.
-Parse it before saving: `npx --yes esbuild@0.24.0 mod/hooks/register.tsx
---loader:.tsx=tsx --format=esm >/dev/null` (a file that does not parse leaves new
-sessions, the bridge too, with no mod; `tsc` is not the engine's check). Then
+How each part goes live: README → Updating. Sessions load the mod from
+`~/.claude/office/live-mod`, so saving here reloads nobody; `install/deploy-mod.sh`
+checks it parses and copies `mod/` there, and every running session reloads once.
+So the load path must be safe to run again, and a value read from the process
+environment must not override what the desk saved since (`tsc` is not the engine's
+check; a mod that does not parse leaves new sessions, the bridge too, with none). Then
 confirm the bridge took it: its tick count in `~/.claude/office/bridge.json`
 starts again from 1, within a minute. Check the page by screenshots: it runs in a
 cross-origin frame. Several sessions work here: `git add` only your own hunks.
+A reload lands between turns, right after `turn.complete` (sometimes after a tool
+call inside a turn). The new copy starts with empty module memory, so what a turn
+still needs goes on the desk (`turnOf`). A child process the old copy started is
+killed, so a hook's last write must finish before the hook returns and must not go
+through `$.process.run`. The old copy's timers may keep firing, so `saveDesk`
+stops a copy that a newer one replaced. Before deploying a change to the load path or
+to desk writes, run `install/test-office.py`; its S5 is a reload right as a turn ends.
 A change a user would notice adds a line under `## [Unreleased]` in `CHANGELOG.md`
 in the same commit; a release renames it to the version, tags `vX.Y.Z`, and
 `gh release create` takes that section as its notes.

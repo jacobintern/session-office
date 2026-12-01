@@ -161,8 +161,12 @@
   .roster h3.waiting { color: var(--wait); } .roster h3.working { color: var(--ok); } .roster h3.switching { color: var(--wait); }
   .row { display: flex; align-items: baseline; gap: 8px; padding: 6px 8px 6px 10px; border: 0; border-left: 3px solid transparent; border-radius: 4px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; min-width: 0; }
   .row .proj { width: 8px; height: 8px; border-radius: 2px; flex: none; align-self: center; }   /* the project's colour, same as the stripe on the nameplate */
-  .row .label { white-space: normal; overflow-wrap: anywhere; line-height: 1.3; font-size: .88rem; }  /* the full name, wrapped, not an ellipsis */
+  .row .label { white-space: normal; overflow-wrap: anywhere; line-height: 1.3; font-size: .88rem; flex: 1 1 7em; min-width: 7em; }  /* the full name, wrapped, not an ellipsis */
+  /* tags and the seat line wrap under the name rather than squeeze it to a letter a line */
+  .row { flex-wrap: wrap; row-gap: 2px; } .row .meta { margin-left: auto; }
   .row:hover { background: var(--panel); }
+  /* what a desk waits on in the background: one line under the name, cut with an ellipsis */
+  .row .bgline { flex: 1 0 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .78rem; color: var(--muted); }
   .row.waiting { border-left-color: var(--wait); background: var(--panel); }
   .row.gone { opacity: .55; }
   .row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -349,7 +353,8 @@
     .pcard .excerpt.clipped { -webkit-mask-image: linear-gradient(#000 75%, transparent); mask-image: linear-gradient(#000 75%, transparent); }
     .pcard .excerpt .report { padding: 10px 12px; font-size: .9rem; line-height: 1.55; }
     .pcard .excerpt .decide { padding: 8px 12px 10px; font-size: .9rem; }
-    .pcard .btns { display: flex; gap: 8px; }
+    .pcard .btns { display: flex; flex-wrap: wrap; gap: 8px; }
+    .pcard .btns .permerr { flex: 1 0 100%; font-size: .85rem; color: var(--accent); }
     .pcard .btns button { flex: 1; font: inherit; font-size: .9rem; font-weight: 600; min-height: 44px; border: 0; border-radius: 6px; background: var(--accent); color: var(--bg); cursor: pointer; }
     .pcard .btns button.ghost { background: none; color: var(--fg); border: 1px solid var(--muted); font-weight: 500; }
     .pcard .btns button.ok { background: var(--ok); }
@@ -577,16 +582,16 @@
       tutorOff: '這裡叫不到 Claude（要在 claude.ai 上開這個頁面）。', tutorDenied: '這個頁面沒有被允許使用 Claude。重新整理後再按一次，會再問你一次。',
       tutorRate: 'Claude 的用量或次數到上限了，等一下再試。', tutorFail: '沒有完成（{code}），可以再按一次。',
       analyst: '用量分析師', analystHint: '照最近的消耗速度預估額度，數字由橋接每分鐘記一次', analystPh: '問分析師，例如「哪個 session 最燒」「要不要先交接」（Enter 送出，Shift+Enter 換行）', analystAsk: '問分析師',
-      cxTitle: '問 Codex', cxHint: '唯讀：只查不改檔；在背景跑，答案會回到這裡', cxPh: '問 Codex，例如「這個 repo 的金流 callback 在哪裡處理」（Enter 送出，Shift+Enter 換行）', cxCwd: '資料夾', cxNew: '新對話', cxStop: '停止', cxPending: '排隊中…', cxRunning: 'Codex 查資料中…（{s}）', cxFailed: '失敗：{e}', cxCancelled: '已停止', cxCancelling: '停止中…', cxNewNext: '下一題會開新對話', cxFollow: '接續上一題（{cwd}）', cxFresh: '新對話（{cwd}）', cxNoBridge: '橋接沒在跑，問題會排隊到它回來', evGuard: '警衛', evTitle: '警衛：最近事件', evHint: '每個 session 的載入、收到指令、狀態和專案改變；完整紀錄在這台 Mac 的 ~/.claude/office/events.log', evFilter: '只看', evAll: '全部 session', evEmpty: '還沒有事件。橋接會把 ~/.claude/office/events.log 最近 100 筆同步到這裡。', evLoad: '重新載入：專案 {p}', evNoProject: '重新載入：沒有專案', evInstr: '收到指令「{x}」', evState: '{a} → {b}', evProject: '專案 {a} → {b}', evFailed: '指令沒送到：{x}', evNone: '（無）', evWake: '{b} 貼了新卡，叫醒 {a} 去讀', evTask: '任務 #{n}「{t}」→ {s}', evHire: '{a} 找了 {b}', evDismiss: '解散 {b}', routedNote: '（頁面已把第 {items} 題的回覆直接送到「{who}」，不用再轉達；成員約半分鐘內會收到，在那之前它說沒收到是正常的。）', routedText: '我在「{lead}」那桌回覆了要你執行的這題：\n題目：{q}\n我的回答：{a}', evForward: '把 {a} 沒交出去的問題轉給 {b}', evCtxWarn: '{a} 的對話用到 {p}%，通知 {b} 換人接手', routeMissed: '第 {items} 題的回覆要直接送到「{who}」，但對不上：{why}。補上題號（例如「1. a」）再送；再按一次送出就只交給這桌。', routeNoNumber: '回覆裡沒有題號', routeNoDesk: '那桌現在不在線上', ovHead: '專案', ovWrap: '收尾', ovWrapSure: '確定收尾？', ovWrapHint: '請組長收尾：盤點任務和 MR、沒做完的寫交接、回顧、解散成員；按兩下才會送出', wrapText: '收尾這個專案', ovDone: '{d}/{t} 完成', ovNoTasks: '還沒有任務', ovPlanning: '組長規劃中', ovAsks: '要你決定（點一下打開回覆）', ovDesk: '到電腦前再做', ovDeskHint: '{who} 的待處理：只有你本人在電腦前做得了', ovAskHint: '打開 {who} 回覆', ovStuckOthers: '卡住（等別人）', ovClear: '沒卡', ovWaitYou: '等你 {n} 件', ovWait: '（等 {w}，{d}）', cxEmpty: '還沒問過。問題會交給橋接在背景用 `codex exec` 唯讀模式回答，三天後自動清掉。',
+      cxTitle: '問 Codex', cxHint: '唯讀：只查不改檔；在背景跑，答案會回到這裡', cxPh: '問 Codex，例如「這個 repo 的金流 callback 在哪裡處理」（Enter 送出，Shift+Enter 換行）', cxCwd: '資料夾', cxNew: '新對話', cxStop: '停止', cxPending: '排隊中…', cxRunning: 'Codex 查資料中…（{s}）', cxFailed: '失敗：{e}', cxCancelled: '已停止', cxCancelling: '停止中…', cxNewNext: '下一題會開新對話', cxFollow: '接續上一題（{cwd}）', cxFresh: '新對話（{cwd}）', cxNoBridge: '橋接沒在跑，問題會排隊到它回來', evGuard: '警衛', evTitle: '警衛：最近事件', evHint: '每個 session 的載入、收到指令、狀態和專案改變；完整紀錄在這台 Mac 的 ~/.claude/office/events.log', evFilter: '只看', evAll: '全部 session', evEmpty: '還沒有事件。橋接會把 ~/.claude/office/events.log 最近 100 筆同步到這裡。', evLoad: '重新載入：專案 {p}', evNoProject: '重新載入：沒有專案', evInstr: '收到指令「{x}」', evState: '{a} → {b}', evProject: '專案 {a} → {b}', evFailed: '指令沒送到：{x}', evNone: '（無）', evWake: '{b} 貼了新卡，叫醒 {a} 去讀', evTask: '任務 #{n}「{t}」→ {s}', evHire: '{a} 找了 {b}', evDismiss: '解散 {b}', routedNote: '（頁面已把第 {items} 題的回覆直接送到「{who}」，不用再轉達；成員約半分鐘內會收到，在那之前它說沒收到是正常的。）', routedText: '我在「{lead}」那桌回覆了要你執行的這題：\n題目：{q}\n我的回答：{a}', evForward: '把 {a} 沒交出去的問題轉給 {b}', evCtxWarn: '{a} 的對話用到 {p}%，通知 {b} 換人接手', routeMissed: '第 {items} 題的回覆要直接送到「{who}」，但對不上：{why}。補上題號（例如「1. a」）再送；再按一次送出就只交給這桌。', routeNoNumber: '回覆裡沒有題號', noNumber: '有 {n} 題，這個回覆沒寫題號，它分不出是哪一題。補上題號（例如「1. a 2. b」）再送；再按一次送出就照原樣送。', routeNoDesk: '那桌現在不在線上', ovHead: '專案', ovWrap: '收尾', ovWrapSure: '確定收尾？', ovWrapHint: '請組長收尾：盤點任務和 MR、沒做完的寫交接、回顧、解散成員；按兩下才會送出', wrapText: '收尾這個專案', ovDone: '{d}/{t} 完成', ovNoTasks: '還沒有任務', ovPlanning: '組長規劃中', ovAsks: '要你決定（點一下打開回覆）', ovDesk: '到電腦前再做', ovDeskHint: '{who} 的待處理：只有你本人在電腦前做得了', ovAskHint: '打開 {who} 回覆', ovStuckOthers: '卡住（等別人）', ovClear: '沒卡', ovWaitYou: '等你 {n} 件', ovWait: '（等 {w}，{d}）', cxEmpty: '還沒問過。問題會交給橋接在背景用 `codex exec` 唯讀模式回答，三天後自動清掉。',
       anForecast: '**額度預估**', anRank: '**各 session 花費**（還在線上的）', anNoData: '還沒有用量紀錄（橋接每分鐘記一次，剛開始要等幾分鐘）。', anNoDesk: '沒有在線上的 session。',
       anUsed: '- {label}：已用 {p}%', anResets: '（{when} 重置）', anAvg: '，這個週期平均每小時 +{a}%', anRecent: '（近 1 小時 +{r}%）', anEta: '，照平均速度 **{when} 用完**（比重置早 {early}）', anSafe: '，照平均速度撐得到重置，到時約 {q}%', anIdle: '，這個週期還沒在消耗', anFew: '，週期剛開始、先不預估', anResetNow: '- {label}：已重置',
       anCols: '| session | 花費 | context 剩 |\n|---|---:|---:|', anRole: '你是一位軟體工程師的 Claude 用量分析師。',
-      project: '專案：', projectNone: '未指定（按 ✎ 輸入話題，同話題的 session 就共用公佈欄）', projectByManual: '你指定的', projectByTicket: '分支票號', projectByTitle: '桌名票號', projectByRepo: 'repo', projectByParent: '母單', projectHint: 'Enter 存檔、Esc 取消；留空改回自動判斷（桌名票號、分支票號或 repo）', mates: '同專案：', matesNone: '沒有其他同事', boardSum: '公佈欄：{p}（{n}）', boardEmpty: '還沒有人貼卡。每位成員一張卡：你和同專案的每個 session 各一則，再貼就換掉自己那則；session 下一句開始前會自動讀到。', boardPh: '你的卡：要給同專案所有 session 知道的事…（Enter 送出，會換掉你上一則）', boardPost: '貼上去', boardDel: '刪除', boardArchived: '封存（{n}）：被新的卡換掉，或那位已離開', boardTopic: '主題 {t}', rename: '改名', renameHint: 'Enter 存檔、Esc 取消；留空會改回顯示第一句任務', bgWait: '等背景工作', replyHint: '也可以直接說：回顧一下、幫我 code review、驗收一下、交接', modelPick: '模型：{m}', modelSwitching: '換成 {m} 中…', effortLabel: 'effort {e}', effortPick: 'effort：{e}', effortHint: '下一輪就生效，不用重開；只改這個 session，不動新 session 的預設', lowUse: '你的 5 小時用量只剩 {p}%。用完之後 session 就寫不了交接，建議現在先交接。', handoff: '請它交接', handoffSent: '已請它交接，寫好後會回來匯報', codexReady: '交接寫好了，可以交給 Codex 接手', codexGo: '開 Codex 接手', codexSent: '已請橋接在新分頁開 Codex', copyName: '複製傳訊名稱', copyNameHint: '要別的 session 傳訊息給它時，用這個名字', dupName: '撞名', dupHint: '跟另一位同事同名，用名字傳訊會分不清；用 /office name 改名',
+      project: '專案：', projectNone: '未指定（按 ✎ 輸入話題，同話題的 session 就共用公佈欄）', projectByManual: '你指定的', projectByTicket: '分支票號', projectByTitle: '桌名票號', projectByRepo: 'repo', projectByParent: '母單', projectHint: 'Enter 存檔、Esc 取消；留空改回自動判斷（桌名票號、分支票號或 repo）', mates: '同專案：', matesNone: '沒有其他同事', boardSum: '公佈欄：{p}（{n}）', boardEmpty: '還沒有人貼卡。每位成員一張卡：你和同專案的每個 session 各一則，再貼就換掉自己那則；session 下一句開始前會自動讀到。', boardPh: '你的卡：要給同專案所有 session 知道的事…（Enter 送出，會換掉你上一則）', boardPost: '貼上去', boardDel: '刪除', boardArchived: '封存（{n}）：被新的卡換掉，或那位已離開', boardTopic: '主題 {t}', rename: '改名', renameHint: 'Enter 存檔、Esc 取消；留空會改回顯示第一句任務', bgWait: '等背景工作', bgLine: '⏳ 已等 {t}{more}・{d}', bgMore: ' ＋{n}', replyHint: '也可以直接說：回顧一下、幫我 code review、驗收一下、交接', modelPick: '模型：{m}', modelSwitching: '換成 {m} 中…', effortLabel: 'effort {e}', effortPick: 'effort：{e}', effortHint: '下一輪就生效，不用重開；只改這個 session，不動新 session 的預設', lowUse: '你的 5 小時用量只剩 {p}%。用完之後 session 就寫不了交接，建議現在先交接。', handoff: '請它交接', handoffSent: '已請它交接，寫好後會回來匯報', codexReady: '交接寫好了，可以交給 Codex 接手', codexGo: '開 Codex 接手', codexSent: '已請橋接在新分頁開 Codex', copyName: '複製傳訊名稱', copyNameHint: '要別的 session 傳訊息給它時，用這個名字', dupName: '撞名', dupHint: '跟另一位同事同名，用名字傳訊會分不清；用 /office name 改名',
       seatN: '{n} 號 · ', rosterHead: '{n} 個 session，{live} 個在線', rosterNone: '還沒有 session',
       jiraMeta: '{n} 張 · {ago}', jiraStale: '超過 10 分鐘沒更新，看一下橋接視窗（/office status）。', jiraEmpty: '沒有指派給你的未完成票。',
       code: '（程式碼）',
       askOpts: '它在等你回答：點選項，或直接在下面打字回答（terminal 也能答，先答的算數）。', askOld: '它在 terminal 問你問題（舊版 mod 看不到題目），請切過去作答。',
-      dialogWait: '{cmd} 在它的 terminal 開了一個對話框，網頁回答不了：請切到它的分頁回答。回答之前，頁面送的指令會排隊。', permWait: '這個 session 在等你確認權限：在下面按允許或拒絕，或到它的 terminal 分頁回答。確認之前，頁面送的回覆會排隊。', permAllow: '允許', permDeny: '拒絕', permSent: '已送出，等它繼續…',
+      permLate: '等超過 10 分鐘，網頁的允許／拒絕已經失效：請切到它的 terminal 分頁按。', permLateBtn: '到 terminal 按', permFailed: '沒送出去（{e}）：再按一次，或到它的 terminal 分頁按。', dialogWait: '{cmd} 在它的 terminal 開了一個對話框，網頁回答不了：請切到它的分頁回答。回答之前，頁面送的指令會排隊。', permWait: '這個 session 在等你確認權限：在下面按允許或拒絕，或到它的 terminal 分頁回答。確認之前，頁面送的回覆會排隊。', permAllow: '允許', permDeny: '拒絕', permSent: '已送出，等它繼續…',
       ctx: 'context 剩 {p}%', ctxUsed: '（已用 {used} / {win}）', cost: '花費 ${c}', seat: '座位 {n}', task: '任務：{t}', noTask: '還沒有任務',
       sent: '已送出「{text}」，等 session 接手（{ago}）', sentRetried: '「{text}」第一次沒進到對話，已重送（{ago}）', sentLost: '「{text}」沒送到：{why}。請再傳一次，或到它的 terminal 輸入。', lostHint: '上一則指令沒送到，點開看原因', lostTag: '沒送到', reportedAgo: '匯報 {ago}', updatedAgo: '最後更新 {ago}',
       histN: '之前的回覆（{n}）', noContent: '（沒有內容）', question: '問題', multi: '（可複選）', sendAnswer: '送出答案', image: '附圖 {n}', remove: '移除', seeImage: '請看附圖。', seeFile: '請看附件。', phoneReset: '・{at} 重置', pastedText: '貼上的文字 #{n}', pastedLen: '{n} 字', fileTooBig: '「{name}」超過 10MB，沒有附上', fileFailed: '「{name}」讀不到，沒有附上',
@@ -625,16 +630,16 @@
       tutorOff: 'Claude is not reachable here (open this page on claude.ai).', tutorDenied: 'This page is not allowed to use Claude. Reload and try again to be asked once more.',
       tutorRate: 'Claude’s usage or rate limit is reached; try again later.', tutorFail: 'Did not finish ({code}); try again.',
       analyst: 'Usage analyst', analystHint: 'Forecasts your limits from the recent burn rate; the bridge records a reading every minute', analystPh: 'Ask the analyst, e.g. “which session burns most”, “should I hand off now” (Enter sends, Shift+Enter for a new line)', analystAsk: 'Ask',
-      cxTitle: 'Ask Codex', cxHint: 'Read-only: it looks, it does not edit; runs in the background and answers here', cxPh: 'Ask Codex, e.g. “where does this repo handle the payment callback” (Enter sends, Shift+Enter for a new line)', cxCwd: 'Folder', cxNew: 'New chat', cxStop: 'Stop', cxPending: 'Queued…', cxRunning: 'Codex is looking… ({s})', cxFailed: 'Failed: {e}', cxCancelled: 'Stopped', cxCancelling: 'Stopping…', cxNewNext: 'The next question starts a new chat', cxFollow: 'Follows up ({cwd})', cxFresh: 'New chat ({cwd})', cxNoBridge: 'The bridge is not running; questions wait until it is back', evGuard: 'Guard', evTitle: 'Guard: recent events', evHint: "Each session's loads, instructions taken, state and project changes; the full log is ~/.claude/office/events.log on this Mac", evFilter: 'Show', evAll: 'All sessions', evEmpty: 'No events yet. The bridge copies the last 100 lines of ~/.claude/office/events.log here.', evLoad: 'Reloaded: project {p}', evNoProject: 'Reloaded: no project', evInstr: 'Took the instruction “{x}”', evState: '{a} → {b}', evProject: 'Project {a} → {b}', evFailed: 'Instruction not delivered: {x}', evNone: '(none)', evWake: '{b} posted a card; woke {a} to read it', evTask: 'Task #{n} “{t}” → {s}', evHire: '{a} hired {b}', evDismiss: 'Dismissed {b}', routedNote: '(The page sent the answer to item {items} straight to "{who}"; no need to relay it. It reaches the member within about half a minute, so a member that says it has nothing before then is not missing it.)', routedText: 'I answered this item for you to carry out, at "{lead}":\nQuestion: {q}\nMy answer: {a}', evForward: 'Forwarded the question {a} left to {b}', evCtxWarn: "{a}'s conversation is at {p}%; told {b} to hand it over", routeMissed: 'The answer to item {items} should go straight to "{who}", but it could not be matched: {why}. Add the item number (e.g. "1. a") and send again; press send once more to give it to this desk only.', routeNoNumber: 'the reply has no item number', routeNoDesk: 'that desk is not online', ovHead: 'Projects', ovWrap: 'Wrap up', ovWrapSure: 'Wrap up?', ovWrapHint: 'Ask the lead to wrap up: take stock of tasks and MRs, hand off what is left, run a retrospective, dismiss the members; click twice to send', wrapText: 'Wrap up this project', ovDone: '{d}/{t} done', ovNoTasks: 'no tasks yet', ovPlanning: 'the lead is planning', ovAsks: 'For you to decide (click to answer)', ovDesk: 'At the computer', ovDeskHint: "From {who}'s to-dos: only you can do it, at the computer", ovAskHint: 'Open {who} to answer', ovStuckOthers: 'Stuck (waiting on others)', ovClear: 'nothing stuck', ovWaitYou: '{n} waiting on you', ovWait: ' (waiting on {w}, {d})', cxEmpty: 'Nothing asked yet. The bridge answers in the background with `codex exec`, read-only; answers are cleared after three days.',
+      cxTitle: 'Ask Codex', cxHint: 'Read-only: it looks, it does not edit; runs in the background and answers here', cxPh: 'Ask Codex, e.g. “where does this repo handle the payment callback” (Enter sends, Shift+Enter for a new line)', cxCwd: 'Folder', cxNew: 'New chat', cxStop: 'Stop', cxPending: 'Queued…', cxRunning: 'Codex is looking… ({s})', cxFailed: 'Failed: {e}', cxCancelled: 'Stopped', cxCancelling: 'Stopping…', cxNewNext: 'The next question starts a new chat', cxFollow: 'Follows up ({cwd})', cxFresh: 'New chat ({cwd})', cxNoBridge: 'The bridge is not running; questions wait until it is back', evGuard: 'Guard', evTitle: 'Guard: recent events', evHint: "Each session's loads, instructions taken, state and project changes; the full log is ~/.claude/office/events.log on this Mac", evFilter: 'Show', evAll: 'All sessions', evEmpty: 'No events yet. The bridge copies the last 100 lines of ~/.claude/office/events.log here.', evLoad: 'Reloaded: project {p}', evNoProject: 'Reloaded: no project', evInstr: 'Took the instruction “{x}”', evState: '{a} → {b}', evProject: 'Project {a} → {b}', evFailed: 'Instruction not delivered: {x}', evNone: '(none)', evWake: '{b} posted a card; woke {a} to read it', evTask: 'Task #{n} “{t}” → {s}', evHire: '{a} hired {b}', evDismiss: 'Dismissed {b}', routedNote: '(The page sent the answer to item {items} straight to "{who}"; no need to relay it. It reaches the member within about half a minute, so a member that says it has nothing before then is not missing it.)', routedText: 'I answered this item for you to carry out, at "{lead}":\nQuestion: {q}\nMy answer: {a}', evForward: 'Forwarded the question {a} left to {b}', evCtxWarn: "{a}'s conversation is at {p}%; told {b} to hand it over", routeMissed: 'The answer to item {items} should go straight to "{who}", but it could not be matched: {why}. Add the item number (e.g. "1. a") and send again; press send once more to give it to this desk only.', routeNoNumber: 'the reply has no item number', noNumber: 'There are {n} items and this reply names none, so the desk cannot tell which one it answers. Add the item numbers (e.g. "1. a 2. b") and send again; press send once more to send it as it is.', routeNoDesk: 'that desk is not online', ovHead: 'Projects', ovWrap: 'Wrap up', ovWrapSure: 'Wrap up?', ovWrapHint: 'Ask the lead to wrap up: take stock of tasks and MRs, hand off what is left, run a retrospective, dismiss the members; click twice to send', wrapText: 'Wrap up this project', ovDone: '{d}/{t} done', ovNoTasks: 'no tasks yet', ovPlanning: 'the lead is planning', ovAsks: 'For you to decide (click to answer)', ovDesk: 'At the computer', ovDeskHint: "From {who}'s to-dos: only you can do it, at the computer", ovAskHint: 'Open {who} to answer', ovStuckOthers: 'Stuck (waiting on others)', ovClear: 'nothing stuck', ovWaitYou: '{n} waiting on you', ovWait: ' (waiting on {w}, {d})', cxEmpty: 'Nothing asked yet. The bridge answers in the background with `codex exec`, read-only; answers are cleared after three days.',
       anForecast: '**Forecast**', anRank: '**Cost per session** (live ones)', anNoData: 'No usage history yet (the bridge records a reading every minute; give it a few minutes).', anNoDesk: 'No live sessions.',
       anUsed: '- {label}: {p}% used', anResets: ' (resets {when})', anAvg: ', {a}% an hour on average this window', anRecent: ' (last hour: {r}%)', anEta: ', at the average rate runs out **at {when}** ({early} before the reset)', anSafe: ', at the average rate lasts until the reset at about {q}%', anIdle: ', nothing used this window yet', anFew: ', the window just started; no forecast yet', anResetNow: '- {label}: reset',
       anCols: '| session | cost | context left |\n|---|---:|---:|', anRole: 'You are the Claude usage analyst of a software engineer.',
-      project: 'Project: ', projectNone: 'none (press ✎ to type a topic; sessions of one topic share a board)', projectByManual: 'set by you', projectByTicket: 'branch ticket', projectByTitle: 'name ticket', projectByRepo: 'repo', projectByParent: 'parent ticket', projectHint: 'Enter saves, Esc cancels; empty goes back to automatic (branch ticket, name ticket or repo)', mates: 'Teammates: ', matesNone: 'no one else', boardSum: 'Board: {p} ({n})', boardEmpty: 'No cards yet. One card per member: you and each session of this project; posting again replaces your own. A session reads the board before its next turn.', boardPh: 'Your card: what every session of this project should know… (Enter sends and replaces your earlier one)', boardPost: 'Post', boardDel: 'Delete', boardArchived: 'Archived ({n}): replaced by a newer card, or that member left', boardTopic: 'topic {t}', rename: 'Rename', renameHint: 'Enter saves, Esc cancels; empty goes back to the first task', bgWait: 'Waiting on background work', replyHint: 'You can also just say: 回顧一下 (retrospective), 幫我 code review, 驗收一下 (verify), 交接 (hand off)', modelPick: 'Model: {m}', modelSwitching: 'Switching to {m}…', effortLabel: 'effort {e}', effortPick: 'Effort: {e}', effortHint: 'Takes effect on the next turn, no restart; this session only, the default for new sessions stays', lowUse: 'Only {p}% of your 5-hour usage is left. Once it runs out the session cannot write a handoff, so hand off now.', handoff: 'Ask it to hand off', handoffSent: 'Asked it to hand off; it reports back when done', codexReady: 'The handoff is written; Codex can take over', codexGo: 'Open Codex to take over', codexSent: 'Asked the bridge to open Codex in a new tab', copyName: 'Copy message name', copyNameHint: 'Other sessions message this one by this name', dupName: 'same name', dupHint: 'Another colleague has the same name, so messages by name are ambiguous; rename with /office name',
-      seatN: '#{n} · ', rosterHead: '{n} sessions, {live} online', rosterNone: 'No sessions yet',
+      project: 'Project: ', projectNone: 'none (press ✎ to type a topic; sessions of one topic share a board)', projectByManual: 'set by you', projectByTicket: 'branch ticket', projectByTitle: 'name ticket', projectByRepo: 'repo', projectByParent: 'parent ticket', projectHint: 'Enter saves, Esc cancels; empty goes back to automatic (branch ticket, name ticket or repo)', mates: 'Teammates: ', matesNone: 'no one else', boardSum: 'Board: {p} ({n})', boardEmpty: 'No cards yet. One card per member: you and each session of this project; posting again replaces your own. A session reads the board before its next turn.', boardPh: 'Your card: what every session of this project should know… (Enter sends and replaces your earlier one)', boardPost: 'Post', boardDel: 'Delete', boardArchived: 'Archived ({n}): replaced by a newer card, or that member left', boardTopic: 'topic {t}', rename: 'Rename', renameHint: 'Enter saves, Esc cancels; empty goes back to the first task', bgWait: 'Waiting on background work', bgLine: '⏳ {t}{more} · {d}', bgMore: ' +{n}', replyHint: 'You can also just say: 回顧一下 (retrospective), 幫我 code review, 驗收一下 (verify), 交接 (hand off)', modelPick: 'Model: {m}', modelSwitching: 'Switching to {m}…', effortLabel: 'effort {e}', effortPick: 'Effort: {e}', effortHint: 'Takes effect on the next turn, no restart; this session only, the default for new sessions stays', lowUse: 'Only {p}% of your 5-hour usage is left. Once it runs out the session cannot write a handoff, so hand off now.', handoff: 'Ask it to hand off', handoffSent: 'Asked it to hand off; it reports back when done', codexReady: 'The handoff is written; Codex can take over', codexGo: 'Open Codex to take over', codexSent: 'Asked the bridge to open Codex in a new tab', copyName: 'Copy message name', copyNameHint: 'Other sessions message this one by this name', dupName: 'same name', dupHint: 'Another colleague has the same name, so messages by name are ambiguous; rename with /office name',
+      seatN: '#{n} · ', rosterHead: '{n} session{s}, {live} online', rosterNone: 'No sessions yet',
       jiraMeta: '{n} · {ago}', jiraStale: 'Not updated for over 10 minutes; check the bridge (/office status).', jiraEmpty: 'No open tickets assigned to you.',
       code: '(code)',
       askOpts: 'It is waiting for your answer: pick an option, or type an answer below (the terminal works too; the first answer counts).', askOld: 'It is asking you something in the terminal (an older mod; the question is not shown here). Switch over to answer.',
-      dialogWait: '{cmd} opened a dialog in its terminal that the page cannot answer: switch to its tab. Page instructions queue until it is answered.', permWait: 'This session is waiting for your permission: allow or deny below, or answer in its terminal tab. Replies from the page wait until then.', permAllow: 'Allow', permDeny: 'Deny', permSent: 'Sent; waiting for it to go on…',
+      permLate: 'It waited over 10 minutes, so 允許／拒絕 here no longer reach it: switch to its terminal tab.', permLateBtn: 'Answer in the terminal', permFailed: 'Not sent ({e}): press again, or answer in its terminal tab.', dialogWait: '{cmd} opened a dialog in its terminal that the page cannot answer: switch to its tab. Page instructions queue until it is answered.', permWait: 'This session is waiting for your permission: allow or deny below, or answer in its terminal tab. Replies from the page wait until then.', permAllow: 'Allow', permDeny: 'Deny', permSent: 'Sent; waiting for it to go on…',
       ctx: 'context {p}% left', ctxUsed: ' ({used} / {win} used)', cost: 'cost ${c}', seat: 'desk {n}', task: 'Task: {t}', noTask: 'No task yet',
       sent: 'Sent “{text}”, waiting for the session to pick it up ({ago})', sentRetried: '“{text}” did not reach the conversation; sent again ({ago})', sentLost: '“{text}” was not delivered: {why}. Send it again, or type it in its terminal.', lostHint: 'The last instruction was not delivered; open it to see why', lostTag: 'Not delivered', reportedAgo: 'reported {ago}', updatedAgo: 'updated {ago}',
       histN: 'Earlier replies ({n})', noContent: '(empty)', question: 'Question', multi: ' (pick any)', sendAnswer: 'Send answer', image: 'Image {n}', remove: 'Remove', seeImage: 'See the attached image.', seeFile: 'See the attached file.', phoneReset: ' · resets {at}', pastedText: 'Pasted text #{n}', pastedLen: '{n} chars', fileTooBig: '“{name}” is over 10MB and was not attached', fileFailed: '“{name}” could not be read and was not attached',
@@ -656,7 +661,7 @@
     [/^你在終端機中斷後，要先在它的 terminal 輸入一次，才收得到辦公室的指令$/, 'after an interrupt in the terminal it only takes office instructions once something is typed in its terminal'],
     [/^指令沒送到$/, 'instruction not delivered'],
     [/^剛上線$/, 'Just joined'], [/^執行 (\/\S+)$/, 'Running $1'], [/^對話清空，等新任務$/, 'Cleared, waiting for a task'], [/^已下線$/, 'Offline'],
-    [/^思考中$/, 'Thinking'], [/^收到你的回答$/, 'Got your answer'], [/^收到辦公室的指令$/, 'Got an instruction from the office'], [/^權限已處理，繼續$/, 'Permission handled, continuing'],
+    [/^思考中$/, 'Thinking'], [/^接著處理剛收到的訊息$/, 'Going on to a message that just came in'], [/^等背景：(.+?)(?: ＋(\d+))?$/, (m, d, n) => 'Waiting on background: ' + d + (n ? ' +' + n : '')], [/^收到你的回答$/, 'Got your answer'], [/^收到辦公室的指令$/, 'Got an instruction from the office'], [/^權限已處理，繼續$/, 'Permission handled, continuing'],
     [/^等你回覆$/, 'Waiting for your reply'], [/^已回覆 (.+)$/, 'Replied to $1'], [/^等你確認權限$/, 'Waiting for permission'], [/^等你選擇$/, 'Waiting for your choice'], [/^被中斷$/, 'Interrupted'], [/^換成 (.+) 中：用新模型接回這段對話$/, 'Switching to $1: resuming this conversation on the new model'], [/^已換成 (.+)$/, 'Now on $1'], [/^換模型失敗：開不了新的 terminal 分頁$/, 'Model switch failed: could not open a terminal tab'], [/^卡在 terminal 的對話框$/, 'Stuck in a terminal dialog'], [/^對話框已處理$/, 'Dialog answered'], [/^已暫停$/, 'Paused'], [/^沒有在跑的工作，不用暫停$/, 'Nothing running, nothing to pause'],
     [/^被辦公室開除，下線$/, 'Let go by the office'], [/^接回別的對話$/, 'Resumed another conversation'], [/^Bash：/, 'Bash: '], [/^子代理：/, 'Subagent: '],
     [/^### 需要你決定$/m, '### Needs your decision'], [/^### 在 terminal 等你確認權限$/m, '### Waiting for permission in the terminal'],
@@ -706,7 +711,14 @@
     const h = Math.round(m / 60); if (h < 24) return tt('hDur', { n: h });
     return tt('dDur', { n: Math.round(h / 24) });
   };
+  // the background work a desk waits on: the earliest one, how many more, and for how long (older mods give only a count)
+  const bgText = d => d.bg?.first ? tt('bgLine', { d: d.bg.first.desc, more: d.bg.n > 1 ? tt('bgMore', { n: d.bg.n - 1 }) : '', t: dur(d.bg.first.since) }) : '';
   const liveness = d => { const dt = now() - (d.seenAt || 0); return dt > GONE_MS ? 'gone' : dt > STALE_MS ? 'stale' : 'live'; };
+  // the settings hook waits 10 minutes for 允許／拒絕 from the page (install/office-hook.sh), then leaves the request to the terminal
+  const PERM_PAGE_MS = 595_000;
+  // a phone permission answer that did not reach the database, shown under its buttons until the next try
+  const permErr = new Map();
+  const permLate = d => !!d.perm?.at && now() - d.perm.at > PERM_PAGE_MS;
   const isWaiting = d => d.state === 'reporting' && !(d.ackAt && d.ackAt >= (d.reportedAt || 0));
   // 稍後處理: you sent a desk with open questions back to its seat; it queues again once it reports something new
   // reports to you that you have not seen: a report counts as read once its desk window showed it to you
@@ -718,7 +730,7 @@
   const unreadOf = d => (Array.isArray(d.history) ? d.history : []).filter(h => isUnread(d, h));
   // while the window is open, what was unread when it opened stays listed, though it may count as read by now
   const shownUnread = d => modalId === d.id && modalUnread ? (Array.isArray(d.history) ? d.history : []).filter(h => modalUnread.has(h.at) || isUnread(d, h)) : unreadOf(d);
-  const isLater = d => !!(d.ackAt && d.ackAt >= Math.max(d.reportedAt || 0, d.asked?.at || 0) && openDecide(d).decide);
+  const isLater = d => !!(d.ackAt && d.ackAt >= Math.max(d.reportedAt || 0, d.asked?.at || 0) && openDecide(d).decide && d.state !== 'working' && !isPending(d));
   // a reply sent from the page but not yet started by the session still counts as work, so it doesn't look sent back to its seat
   const deliveryOf = d => d.delivery && d.delivery.at === d.instructionAt ? d.delivery : null;
   const isPending = d => { const dv = deliveryOf(d); return !!(d.instructionAt && (!(d.instructionDoneAt >= d.instructionAt) || (dv && (dv.state === 'sent' || dv.state === 'retried')))); };
@@ -734,6 +746,8 @@
   // one colour per project, picked by its name, so desks of one project match on the canvas and in the roster
   const PROJECT_COLORS = ['#e8a640', '#5fc46e', '#78d3ff', '#d97ad1', '#f0e35f', '#ff8c69', '#9fd16b', '#b7a0ff'];
   const projectColor = name => PROJECT_COLORS[hash(name) % PROJECT_COLORS.length];
+  // a reply the session has not started yet counts as work from when it was sent, not from the state before it
+  const workingSince = d => d.state !== 'working' && isPending(d) ? d.instructionAt : d.stateAt;
   const effState = d => liveness(d) !== 'live' ? 'idle' : isSwitching(d) ? 'idle' : isWaiting(d) ? 'reporting' : (d.state === 'working' || isPending(d) ? 'working' : 'idle');
   const STATE_TEXT = { working: tt('working'), reporting: tt('reporting'), idle: tt('idle') };
 
@@ -1391,7 +1405,7 @@
     const dir = a.walking ? (a.dir || 'down') : a.atBoss ? (a.queue === 0 && onSpot ? 'up' : 'left') : (a.slot.face || 'down');
     drawSprite(charOf(id), dir, col, x, y + 12);
     const pr = projectOf(d), openPr = hoverId || modalId ? projectOf(desks.get(hoverId || modalId)) : null;
-    nameTag(x, y - 56, (st === 'working' && d.bg?.n ? '⏳ ' : isLater(d) ? '📌 ' : '') + (d.title || d.label || ''), faded ? css('--idle') : isLost(d) ? LOST_RED : isSwitching(d) ? css('--wait') : st === 'working' ? css('--ok') : st === 'reporting' ? css('--wait') : css('--idle'),
+    nameTag(x, y - 56, (st === 'working' && d.bg?.n ? '⏳ ' : isLater(d) ? '📌 ' : st === 'idle' && unreadOf(d).length ? '📨 ' : '') + (d.title || d.label || ''), faded ? css('--idle') : isLost(d) ? LOST_RED : isSwitching(d) ? css('--wait') : st === 'working' ? css('--ok') : st === 'reporting' ? css('--wait') : css('--idle'),
       pr && !faded ? projectColor(pr.name) : null, pr && openPr && openPr.name === pr.name ? projectColor(pr.name) : null);
     // health = context window still free
     if (d.ctx && typeof d.ctx.percent === 'number' && !faded) hpBar(x, y - 56 - 22 - 9, 40, 1 - d.ctx.percent / 100);
@@ -1787,22 +1801,23 @@
         if (pr) { const c = document.createElement('span'); c.className = 'proj'; c.style.background = projectColor(pr.name); c.title = tt('project') + pr.name; el.prepend(c); }
         if (key !== 'gone' && isLost(d)) { const b = document.createElement('span'); b.className = 'dup lost'; b.textContent = tt('lostTag'); b.title = tt('lostHint'); el.querySelector('.label').after(b); }
         if (key === 'switching') { const b = document.createElement('span'); b.className = 'dup switching'; b.innerHTML = '<i></i>'; b.append(modelName((MODELS.find(([a]) => a === switchingOf(d).to) || [])[1] || switchingOf(d).to)); b.title = trMod(d.activity || ''); el.querySelector('.label').after(b); }
-        if (key === 'working' && d.bg?.n) { const b = document.createElement('span'); b.className = 'dup bgwait'; b.textContent = '⏳ ' + d.bg.n; b.title = d.activity || ''; el.querySelector('.label').after(b); }
+        if (key === 'working' && d.bg?.n && !d.bg.first) { const b = document.createElement('span'); b.className = 'dup bgwait'; b.textContent = '⏳ ' + d.bg.n; b.title = trMod(d.activity || ''); el.querySelector('.label').after(b); }
         if (key !== 'gone' && unreadOf(d).length) { const b = document.createElement('span'); b.className = 'dup'; b.textContent = '📨 ' + unreadOf(d).length; b.title = tt('unreadHint', { n: unreadOf(d).length }); el.querySelector('.label').after(b); }
         if (key !== 'gone' && isLater(d)) { const b = document.createElement('span'); b.className = 'dup'; b.textContent = '📌 ' + tt('laterTag'); b.title = tt('laterHint'); el.querySelector('.label').after(b); }
         if (key !== 'gone' && dupNames.has(nameKey(d))) { const b = document.createElement('span'); b.className = 'dup'; b.textContent = tt('dupName'); b.title = tt('dupHint'); el.querySelector('.label').after(b); }
         // waiting: how long the report has sat there; working / idle: how long in that state (older mods
         // have no stateAt, so their rows fall back to the card's last update)
         el.querySelector('.meta').textContent = (d.seat ? tt('seatN', { n: d.seat }) : '')
-          + (key === 'waiting' ? ago(d.reportedAt || d.seenAt) : key === 'working' && d.stateAt ? tt('workingFor', { d: dur(d.stateAt) }) : key === 'idle' && d.stateAt ? tt('idleFor', { d: dur(d.stateAt) }) : ago(d.seenAt));
+          + (key === 'waiting' ? ago(d.reportedAt || d.seenAt) : key === 'working' && d.stateAt ? tt('workingFor', { d: dur(workingSince(d)) }) : key === 'idle' && d.stateAt ? tt('idleFor', { d: dur(d.stateAt) }) : ago(d.seenAt));
         el.title = d.blocked ? tt('blocked') : key === 'waiting' ? tt('reporting') : titles[key];
         el.addEventListener('click', () => openModal(d.id));
         el.addEventListener('mouseenter', () => { hoverId = d.id; });
         el.addEventListener('mouseleave', () => { if (hoverId === d.id) hoverId = null; });
+        if (key === 'working' && d.bg?.first) { const b = document.createElement('span'); b.className = 'bgline'; b.textContent = bgText(d); b.title = b.textContent; el.append(b); }
         parts.push(el);
       }
     }
-    const h = document.createElement('h2'); h.textContent = L.list.length ? tt('rosterHead', { n: L.list.length, live: live.length }) : tt('rosterNone');
+    const h = document.createElement('h2'); h.textContent = L.list.length ? tt('rosterHead', { n: L.list.length, s: L.list.length === 1 ? '' : 's', live: live.length }) : tt('rosterNone');
     const ov = projectOverview(L);
     rosterEl.replaceChildren(...(ov ? [ov] : []), h, ...parts);
     nOnline.textContent = live.length;
@@ -1840,7 +1855,7 @@
       const at = end > Date.now() ? (label === '5h' ? '' : (d.getMonth() + 1) + '/' + d.getDate() + ' ') + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') : '';
       b.append(label, t, left + '%' + (at ? tt('phoneReset', { at }) : '')); usage.append(b);
     }
-    const count = document.createElement('span'); count.textContent = tt('rosterHead', { n: L.list.length, live: live.length }); usage.append(count);
+    const count = document.createElement('span'); count.textContent = tt('rosterHead', { n: L.list.length, s: L.list.length === 1 ? '' : 's', live: live.length }); usage.append(count);
     parts.push(usage);
     const ov = projectOverview(L);
     if (ov) parts.push(ov);
@@ -1853,7 +1868,7 @@
     if (npcs.childElementCount) parts.push(npcs);
     const titles = { waiting: tt('waitingYou'), working: tt('working'), idle: tt('idle') };
     const stripe = d => { const pr = projectOf(d); return pr ? projectColor(pr.name) : ''; };
-    const meta = (d, key) => (d.seat ? tt('seatN', { n: d.seat }) : '') + (key === 'waiting' ? ago(d.reportedAt || d.seenAt) : key === 'working' && d.stateAt ? tt('workingFor', { d: dur(d.stateAt) }) : key === 'idle' && d.stateAt ? tt('idleFor', { d: dur(d.stateAt) }) : ago(d.seenAt));
+    const meta = (d, key) => (d.seat ? tt('seatN', { n: d.seat }) : '') + (key === 'waiting' ? ago(d.reportedAt || d.seenAt) : key === 'working' && d.stateAt ? tt('workingFor', { d: dur(workingSince(d)) }) : key === 'idle' && d.stateAt ? tt('idleFor', { d: dur(d.stateAt) }) : ago(d.seenAt));
     for (const key of ['waiting', 'working', 'idle']) {
       if (!groups[key].length && key !== 'waiting') continue;
       const sec = document.createElement('section'); sec.className = 'pgroup ' + key;
@@ -1882,12 +1897,14 @@
       ex.append(box); card.append(ex);
       requestAnimationFrame(() => ex.classList.toggle('clipped', ex.scrollHeight > ex.clientHeight + 2));
       const btns = document.createElement('div'); btns.className = 'btns';
-      const permOpen = d.blocked === 'permission' && d.perm, sent = permOpen && d.permFor === d.perm.at;
+      const permOpen = d.blocked === 'permission' && d.perm, sent = permOpen && d.permFor === d.perm.at, late = permOpen && !sent && permLate(d);
       if (permOpen) {
-        const allow = document.createElement('button'); allow.type = 'button'; allow.className = 'ok'; allow.textContent = sent ? tt('permSent') : tt('permAllow'); allow.disabled = sent || !canWrite;
-        const deny = document.createElement('button'); deny.type = 'button'; deny.className = 'ghost'; deny.textContent = tt('permDeny'); deny.disabled = sent || !canWrite;
+        const allow = document.createElement('button'); allow.type = 'button'; allow.className = 'ok'; allow.textContent = sent ? tt('permSent') : late ? tt('permLateBtn') : tt('permAllow'); allow.disabled = sent || late || !canWrite;
+        const deny = document.createElement('button'); deny.type = 'button'; deny.className = 'ghost'; deny.textContent = tt('permDeny'); deny.disabled = sent || late || !canWrite;
         allow.addEventListener('click', () => answerPerm(d, 'allow')); deny.addEventListener('click', () => answerPerm(d, 'deny'));
         btns.append(allow, deny);
+        const err = permErr.get(d.id);
+        if (err && err.at === d.perm.at && !sent) { const n = document.createElement('div'); n.className = 'permerr'; n.textContent = tt('permFailed', { e: err.msg }); btns.append(n); }
       } else {
         const reply = document.createElement('button'); reply.type = 'button'; reply.textContent = d.blocked === 'question' ? tt('phoneAnswer') : tt('phoneReply'); reply.addEventListener('click', () => openModal(d.id));
         btns.append(reply);
@@ -1902,20 +1919,20 @@
       const top = document.createElement('span'); top.className = 'top';
       const name = document.createElement('span'); name.className = 'name'; name.textContent = d.title || d.label || d.id; top.append(name);
       if (isSwitching(d)) { const b = document.createElement('span'); b.className = 'dup switching'; b.innerHTML = '<i></i>'; b.append(tt('switchTag')); top.append(b); }
-      else if (key === 'working' && d.bg?.n) { const b = document.createElement('span'); b.className = 'dup bgwait'; b.textContent = '⏳ ' + d.bg.n; top.append(b); }
+      else if (key === 'working' && d.bg?.n && !d.bg.first) { const b = document.createElement('span'); b.className = 'dup bgwait'; b.textContent = '⏳ ' + d.bg.n; top.append(b); }
       if (isLost(d)) { const b = document.createElement('span'); b.className = 'dup lost'; b.textContent = tt('lostTag'); top.append(b); }
       const m = document.createElement('span'); m.className = 'meta'; m.textContent = metaText; top.append(m);
       if (key === 'idle') { const g = document.createElement('span'); g.className = 'go'; g.textContent = tt('phoneAssign'); top.append(g); }
       row.append(top);
-      const act = isSwitching(d) ? trMod(d.activity || '') : key === 'working' ? trMod(d.activity || '') : (d.task ? tt('task', { t: d.task }) : '');
+      const act = isSwitching(d) ? trMod(d.activity || '') : key === 'working' ? (bgText(d) || trMod(d.activity || '')) : (d.task ? tt('task', { t: d.task }) : '');
       if (act) { const a = document.createElement('span'); a.className = 'act'; a.textContent = act; row.append(a); }
       return row;
     }
   }
   async function answerPerm(d, answer) {
     if (!d?.perm || !db || !canWrite) return;
-    try { await db.doc('desks/' + d.id).update({ permAnswer: answer, permAnswerAt: now(), permFor: d.perm.at }); d.permFor = d.perm.at; rosterDirty = true; }
-    catch (e) { console.warn('permission answer failed', e); }
+    try { await db.doc('desks/' + d.id).update({ permAnswer: answer, permAnswerAt: now(), permFor: d.perm.at }); d.permFor = d.perm.at; permErr.delete(d.id); rosterDirty = true; }
+    catch (e) { console.warn('permission answer failed', e); permErr.set(d.id, { at: d.perm.at, msg: String(e?.message || e).slice(0, 120) }); rosterDirty = true; }
   }
   narrow.addEventListener('change', () => { rosterDirty = true; phoneKey = ''; });
   document.getElementById('m-more').addEventListener('click', () => document.querySelector('#modal .panel').classList.toggle('more'));
@@ -2034,7 +2051,8 @@
       const n = blocks.length > 2 && /[：:]\s*$/.test(blocks[blocks.length - 2]) ? 2 : 1;
       return { decide: blocks.slice(-n).join('\n\n').trim(), rest: blocks.slice(0, -n).join('\n\n').trim() };
     }
-    const after = t.slice(m.index + m[0].length), end = after.search(/^#{1,4}\s/m);
+    // up to the next heading or the 待處理 list after it, as the mod's decideSection reads it
+    const after = t.slice(m.index + m[0].length), end = after.search(/^(#{1,4}\s|\**\s*(待處理|To-?dos?|Pending)\s*\**\s*[：:])/im);
     const decide = (end < 0 ? after : after.slice(0, end)).trim();
     const rest = (t.slice(0, m.index) + (end < 0 ? '' : after.slice(end))).trim();
     return { decide, rest };
@@ -2072,8 +2090,9 @@
     if (permOpen) {
       const sent = d.permFor === d.perm.at;
       document.getElementById('m-perm-allow').textContent = tt('permAllow'); document.getElementById('m-perm-deny').textContent = tt('permDeny');
-      for (const b of permEl.querySelectorAll('button')) b.disabled = sent || !canWrite;
-      document.getElementById('m-perm-note').textContent = sent ? tt('permSent') : '';
+      const late = !sent && permLate(d);
+      for (const b of permEl.querySelectorAll('button')) b.disabled = sent || late || !canWrite;
+      document.getElementById('m-perm-note').textContent = sent ? tt('permSent') : late ? tt('permLate') : '';
     }
     const k = n => n >= 1000 ? Math.round(n / 1000) + 'k' : String(n);
     const ctxText = d.ctx && typeof d.ctx.percent === 'number' ? tt('ctx', { p: 100 - d.ctx.percent }) + (d.ctx.tokens != null ? tt('ctxUsed', { used: k(d.ctx.tokens), win: k(d.ctx.window) }) : '') : '';
@@ -2084,7 +2103,7 @@
     fillModelPick(d);
     fillEffortPick(d);
     fillHandoff(d, lv);
-    document.getElementById('m-task').textContent = (d.task ? tt('task', { t: d.task }) : tt('noTask')) + ((st === 'working' || (st === 'idle' && d.relay)) && d.activity ? '　·　' + trMod(d.activity) : '');
+    document.getElementById('m-task').textContent = (d.task ? tt('task', { t: d.task }) : tt('noTask')) + ((st === 'working' || (st === 'idle' && d.relay)) && d.activity ? '　·　' + (st === 'working' && bgText(d) || trMod(d.activity)) : '');
     // offline: say which kind, so the person knows whether to look at the session, the Mac, or nothing
     if (lv !== 'live') document.getElementById('m-task').textContent += '　·　' + (d.state === 'gone' ? tt('goneEnded')
       : now() - bridgeSeenAt > STALE_MS ? tt('goneAll', { ago: ago(bridgeSeenAt) })
@@ -2350,9 +2369,12 @@
     if (!modalId) return;
     const routes = routeAnswers(modalId, mReply.value);
     // an answer meant for a member that cannot reach it: say so once instead of dropping it silently
-    if (routes.missed?.length && routeWarn.dataset.for !== mReply.value) {
+    // so is a bare option letter to several questions, which the desk would have to guess
+    if ((routes.missed?.length || routes.noNumber) && routeWarn.dataset.for !== mReply.value) {
       const m = routes.missed;
-      routeWarn.textContent = tt('routeMissed', { items: m.map(x => x.n).join('、'), who: [...new Set(m.map(x => x.name))].join('、'), why: [...new Set(m.map(x => tt(x.why)))].join('、') });
+      routeWarn.textContent = m.length
+        ? tt('routeMissed', { items: m.map(x => x.n).join('、'), who: [...new Set(m.map(x => x.name))].join('、'), why: [...new Set(m.map(x => tt(x.why)))].join('、') })
+        : tt('noNumber', { n: routes.noNumber });
       routeWarn.dataset.for = mReply.value; routeWarn.hidden = false;
       return;
     }
@@ -2390,7 +2412,10 @@
     const out = [];
     out.missed = [];
     // an option letter with no item number to several questions: say so; a reply that is no answer is just talk
-    if (!answers.size && items.size > 1 && /^\s*[(（]?[a-z][)）]?(?=$|[\s，,。.;；:：、])/i.test(reply)) for (const it of items.values()) if (it.to) out.missed.push({ n: it.n, name: it.to, why: 'routeNoNumber' });
+    if (!answers.size && items.size > 1 && /^\s*[(（]?[a-z][)）]?(?=$|[\s，,。.;；:：、])/i.test(reply)) {
+      out.noNumber = items.size;
+      for (const it of items.values()) if (it.to) out.missed.push({ n: it.n, name: it.to, why: 'routeNoNumber' });
+    }
     for (const [n, a] of answers) {
       const it = items.get(n);
       if (!it || !it.to || !a) continue;
@@ -2667,7 +2692,7 @@
     const d = desks.get(modalId);
     if (!d?.perm || !db || !canWrite) return;
     try { await db.doc('desks/' + d.id).update({ permAnswer: answer, permAnswerAt: now(), permFor: d.perm.at }); d.permFor = d.perm.at; fillModal(); }
-    catch (e) { console.warn('permission answer failed', e); }
+    catch (e) { console.warn('permission answer failed', e); document.getElementById('m-perm-note').textContent = tt('permFailed', { e: String(e?.message || e).slice(0, 120) }); }
   });
   // 'claude-opus-5-5' -> 'Opus 5.5'
   function modelName(id) {
@@ -2737,7 +2762,7 @@
     await instruct(modalId, '/effort ' + v);
   });
   // Before the 5-hour usage runs out: ask for a handoff, then let Codex take over from it
-  const HANDOFF_ASK = '用量快用完了。請執行 /ai:handoff 寫交接檔，最後把要貼給下一個 agent 的第一句話放在 ```handoff 程式碼區塊裡（接手的可能是 Codex，沒有你的 skill，所以那句話要自己說得清楚）。';
+  const HANDOFF_ASK = '用量快用完了。請寫交接檔（有交接用的 skill 就用它），最後把要貼給下一個 agent 的第一句話放在 ```handoff 程式碼區塊裡（接手的可能是 Codex，沒有你的 skill，所以那句話要自己說得清楚）。';
   const handoffBlock = d => (/```handoff\s*\n([\s\S]*?)```/.exec(d.report || '') || [])[1]?.trim() || '';
   const handoffAsked = new Set(), codexAsked = new Set();
   function fillHandoff(d, lv) {
@@ -2820,12 +2845,18 @@
       if (p && typeof o.t === 'string') { p.dst = o.t; p.note = typeof o.note === 'string' ? o.note.trim() : ''; fillPair(p); }
     };
     tutorRun(async (sample, signal) => {
-      const r = await sample(prompt, { signal, onText: ({ delta }) => {
-        tutorSay('');
-        const lines = (pending + delta).split('\n'); pending = lines.pop(); lines.forEach(take);
-      } });
-      take(pending);
-      tutorSay(r.truncated ? tt('tutorTrunc') : tutorPairs.some(p => !p.dst) ? tt('tutorMissing') : '');
+      try {
+        const r = await sample(prompt, { signal, onText: ({ delta }) => {
+          tutorSay('');
+          const lines = (pending + delta).split('\n'); pending = lines.pop(); lines.forEach(take);
+        } });
+        take(pending);
+        tutorSay(r.truncated ? tt('tutorTrunc') : tutorPairs.some(p => !p.dst) ? tt('tutorMissing') : '');
+      } catch (e) {
+        // nothing came back: the text goes back in the box, so 再按一次 needs no pasting again
+        if (!tutorPairs.some(p => p.dst)) { tText.value = paras.join('\n\n'); tutorPairs = []; renderPairs(); }
+        throw e;
+      }
     });
   });
   tAsk.addEventListener('click', () => {
@@ -3094,8 +3125,12 @@
   setInterval(judgeBridge, 5000);
   window.addEventListener('online', judgeBridge); window.addEventListener('offline', judgeBridge);
   const requestsEl = document.getElementById('requests');
+  let requestsList = [];
+  setInterval(() => renderRequests(requestsList), 5000);   // keeps "（N 秒前）" moving
   function renderRequests(list) {
-    const recent = list.filter(r => now() - (r.at || 0) < 30 * 60 * 1000);
+    requestsList = list;
+    // a started one has done its job once the tab is open; a minute is enough to see where it went
+    const recent = list.filter(r => now() - (r.at || 0) < 30 * 60 * 1000 && !(r.status === 'started' && now() - (r.startedAt || r.at || 0) > 60 * 1000));
     requestsEl.replaceChildren(...recent.map(r => {
       const el = document.createElement('div');
       const where = (r.title ? r.title + '　' : '') + (r.cwd || '');

@@ -120,7 +120,7 @@ After `git pull`, each part updates on its own:
 
 | what changed | how to update |
 |---|---|
-| `mod/` (the office mod) | `claude plugin update office@session-office`, then restart your sessions and the bridge tab (close it; the watchdog reopens one within a minute). If `CLAUDE_CODE_PLUGIN_DIRS` points at this repository's `mod/`, restarting the sessions is enough |
+| `mod/` (the office mod) | `claude plugin update office@session-office`, then restart your sessions and the bridge tab (close it; the watchdog reopens one within a minute). With `CLAUDE_CODE_PLUGIN_DIRS`, point it at a copy rather than this repository's `mod/` (saving a file there reloads every running session, half-done edits included): `./install/deploy-mod.sh` copies `mod/` to `~/.claude/office/live-mod` once it parses, and the sessions reload |
 | `page/` (the page) | in a session started in this folder, ask it to publish `page/session-office.html` to your existing URL (`officeUrl`); the database and the sprites stay |
 | `install/` (watchdog, hook) | run `./install/install.sh` again; an existing `config.json` is kept |
 
@@ -131,7 +131,7 @@ After `git pull`, each part updates on its own:
 | `/office` | the page's link, this session's desk, and whether the setup checks pass |
 | `/office doctor` | checks the config, this session's desk card, the bridge, and whether this mod's hooks ran (a plugin of a higher tier can skip them) |
 | `/office name <text>` | the desk's nameplate (empty clears it); the session title follows (it runs `/rename`, and `/rename` in turn sets the nameplate). You can also type it in the page's reply box, or ask the session to rename itself |
-| `/office project <text>` | the project / topic this desk belongs to (empty goes back to the branch ticket or the repo); sessions of one project share a board. The page's ✎ next to "Project" does the same |
+| `/office project <text>` | the project / topic this desk belongs to (empty goes back to the branch ticket or the repo); sessions of one project share a board. Only a project team's desks show the project line, its ✎ and the board on the page |
 | `/office status` | the bridge's last round |
 | `/office bridge` / `/office bridge off` | make this session the bridge, or stop |
 

@@ -27,7 +27,7 @@ case "$1" in
     answer="$dir/answer-$sid.json" settled="$dir/settled-$sid"
     rm -f "$answer"
     print -r -- "{\"at\":$started,\"event\":$input}" > "$dir/perm-$sid.json"
-    for i in {1..1200}; do
+    for i in {1..1200}; do   # 10 minutes; the page stops offering 允許／拒絕 after that (PERM_PAGE_MS)
       if [ -f "$answer" ] && grep -Eq "\"for\": *${started}[,} ]" "$answer"; then
         behavior=$(grep -Eo '"behavior": *"[a-z]+"' "$answer" | grep -Eo '(allow|deny)')
         rm -f "$answer"

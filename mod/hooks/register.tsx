@@ -40,6 +40,8 @@ type Desk = {
   reportedAt: number | null
   /** The last HISTORY_KEEP finished turns, oldest first, so a report the next turn replaces can still be read. */
   history?: Array<{ at: number; task: string; report: string; toYou?: boolean }>
+  /** Who started the running turn and whom it messaged, so a mod reload mid-turn still knows the turn is not the person's. */
+  turnOf?: { from: string | null; toldLead: boolean; sentFor: string[] } | null
   startedAt: number
   seenAt: number
   /** When `state` last changed, so the page can say how long a session has been working or idle. */
@@ -53,10 +55,14 @@ type Desk = {
   /** Set while the session waits on something only the person at the terminal can answer. */
   blocked: 'permission' | 'question' | 'dialog' | null
   /** Background work (subagents, shells, workflows) still running after the last turn: the colleague keeps working at its desk. */
-  bg?: { n: number; kinds: string[] } | null
+  bg?: { n: number; kinds: string[]; first?: { desc: string; since: number } } | null   // first: the earliest one it waits on
   /** The main loop's model and effort as of its last request: the page shows them. */
   model?: string | null
   effort?: string | null
+  /** A level picked on the page: sent with each of this process's main-loop requests (this session only). */
+  effortPinned?: string | null
+  /** A member's question for the person that it left in its own reply instead of telling its lead: the bridge hands it over. */
+  pendingAsk?: { report: string; at: number } | null
   /** Whether the last page instruction (`at` = its `instructionAt`) reached the conversation: `sent` until its turn starts. */
   delivery?: { at: number; state: 'sent' | 'retried' | 'delivered' | 'failed'; reason?: string } | null
   /** The pending permission request (its settings hook's start, and the session id it runs under), so the page can answer it. */
@@ -99,6 +105,13 @@ type AskQuestion = { question: string; header: string; multiSelect: boolean; opt
 type StoredDoc = { version?: number; data: Record<string, unknown> }
 
 let home = ''
+// CLAUDE_OFFICE_DIR runs a second, separate office (its own desks, config and page) for
+// testing the mod without touching the one in use; ~/.claude/office when not set
+let officeDir = ''
+let officeDirSet = false
+// that office's store keys and the tabs it opens are kept apart from the one in use too
+const storeKey = (k: string) => officeDirSet ? `${officeDir}:${k}` : k
+let tabEnv = ''
 let me: Desk | null = null
 let isBridge = false
 // When each hook this mod depends on last ran in this process: a plugin of a higher tier
@@ -110,13 +123,13 @@ const seen = (name: string) => { hookSeen[name] = Date.now() }
 let lastWriteAt = 0
 let failureShown = false
 
-const deskDir = () => `${home}/.claude/office/desks`
-const inboxDir = () => `${home}/.claude/office/inbox`
+const deskDir = () => `${officeDir}/desks`
+const inboxDir = () => `${officeDir}/inbox`
 const deskPath = (id: string) => `${deskDir()}/${id}.json`
 // The team roster: who leads or serves which project, kept apart from the desk file, which the bridge removes when
 // the process is gone (a reboot). A session resumed later takes its place back from here; a dismissed one leaves.
 type Roster = { role: 'lead' | 'member'; lead: string | null; cap: number | null; project: string | null; dismissedAt?: number }
-const teamPath = (id: string) => `${home}/.claude/office/team/${id}.json`
+const teamPath = (id: string) => `${officeDir}/team/${id}.json`
 async function readRoster($: EngineInterface, id: string): Promise<Roster | null> {
   try { return JSON.parse(await $.fs.read(teamPath(id))) as Roster } catch { return null }
 }
@@ -125,15 +138,17 @@ async function writeRoster($: EngineInterface, id: string, r: Roster) {
   await $.fs.write(teamPath(id), JSON.stringify(r))
 }
 // the project board: the bridge writes each desk's copy here, posts from a session wait in posts/
-const boardsDir = () => `${home}/.claude/office/boards`
+const boardsDir = () => `${officeDir}/boards`
 const boardFile = (id: string) => `${boardsDir()}/${id}.json`
 const boardPostDir = () => `${boardsDir()}/posts`
 const inboxPath = (id: string) => `${inboxDir()}/${id}.json`
 // written and read by install/office-hook.sh, the settings hooks
-const hookDir = () => `${home}/.claude/office/hook`
+const hookDir = () => `${officeDir}/hook`
 // The event log: one JSON line per thing worth checking afterwards (the mod loading, an instruction taken,
 // the state or project changing, a delivery failing). Every session appends to it; the bridge keeps 7 days.
-const eventsPath = () => `${home}/.claude/office/events.log`
+const eventsPath = () => `${officeDir}/events.log`
+let loadStep = ''         // how far session.start got, for the 'load-stalled' event
+const LOAD_STALL_MS = 20_000
 let eventsReady = false   // the load is logged once as a whole, not as each field it restores
 // Every save of this file reloads the mod, and until the reload has rebuilt the desk (role and project included) a
 // tool call would find none: the office tools wait for it, a few seconds at most.
@@ -141,9 +156,14 @@ async function deskLoaded($: EngineInterface): Promise<boolean> {
   for (let i = 0; i < 60 && !(me && eventsReady); i++) await new Promise<void>(r => { $.clock.after(250, () => r()) })
   return !!me
 }
+// The engine has no append, so a line goes through a child process; a reload kills the children of the
+// copy it replaces, so saveDesk waits for the lines still being written (a turn's last lines were lost)
+const pendingLogs = new Set<Promise<unknown>>()
 function logEvent($: EngineInterface, ev: string, data: Record<string, unknown> = {}) {
   const line = JSON.stringify({ t: new Date().toISOString(), id: me?.id.slice(0, 8) ?? null, title: me?.title || me?.label || null, ev, ...data })
-  void $.process.run(['sh', '-c', 'printf "%s\\n" "$1" >> "$2"', 'sh', line, eventsPath()], { timeoutMs: 5000 }).catch(() => {})
+  const run = $.process.run(['sh', '-c', 'printf "%s\\n" "$1" >> "$2"', 'sh', line, eventsPath()], { timeoutMs: 5000 }).catch(() => {})
+  pendingLogs.add(run)
+  void run.finally(() => pendingLogs.delete(run))
 }
 
 // What a /clear leaves on the desk: the conversation's task, title and report go.
@@ -207,14 +227,27 @@ async function refreshUsage($: EngineInterface, fresh = false) {
   }
 }
 
+// This module's own copy. A desk file was found with a stretch of NUL bytes, which two writers at once leave
+// behind: a copy of the mod that a reload replaced but whose timers still ran. The newest copy to start a desk
+// says so in the store, and an older copy that sees it stops writing.
+const INSTANCE = Math.random().toString(36).slice(2, 10)
+const instanceKey = (id: string) => storeKey(`instance:${id}`)
 async function saveDesk($: EngineInterface) {
   if (!me) return
+  try {
+    const owner = await $.store.get(instanceKey(me.id))
+    if (owner !== undefined && owner !== INSTANCE) { me = null; return }   // replaced: the newer copy keeps the desk
+  } catch { me = null; return }    // a copy whose engine handle is gone writes nothing more
   me.seenAt = Date.now()
   try {
+    // one plain write: a temp file moved into place took a child process, which a reload right after the
+    // turn could kill before the move; the copy guard above keeps it to one writer, and the bridge keeps
+    // a desk whose file it catches half-written
     await $.fs.write(deskPath(me.id), JSON.stringify(me))
   } catch (error) {
     report($, `desk file could not be written: ${String(error)}`)
   }
+  await Promise.all([...pendingLogs])
 }
 
 // The project a desk belongs to, in this order: the name the person typed, the
@@ -242,7 +275,7 @@ async function setProject($: EngineInterface) {
     : ticket ? { project: ticket, projectBy: 'ticket' }
     : repo ? { project: repo, projectBy: 'repo' }
     : { project: null, projectBy: null }
-  if (eventsReady && p.project !== me.project) logEvent($, 'project', { from: me.project ?? null, to: p.project, by: p.projectBy })
+  if (eventsReady && (p.project ?? null) !== (me.project ?? null)) logEvent($, 'project', { from: me.project ?? null, to: p.project, by: p.projectBy })
   patch($, p)
 }
 const projectText = () => !me ? '' : me.project
@@ -300,7 +333,8 @@ async function checkPermission($: EngineInterface) {
   const path = `${hookDir()}/perm-${sid}.json`
   try {
     // A request is over once the call settled (the settled file outlives a mod reload,
-    // which resets permSeenAt / permSettledAt) or the hook stopped waiting (10 minutes).
+    // which resets permSeenAt / permSettledAt). A request file older than the hook's wait
+    // is not raised anew, so one left behind by an ended process does not come back.
     let settled = permSettledAt
     try { settled = Math.max(settled, Number(await $.fs.read(`${hookDir()}/settled-${sid}`)) || 0) } catch { /* none yet */ }
     const over = (at: number) => at <= settled || Date.now() - at > PERM_WAIT_MS
@@ -310,7 +344,10 @@ async function checkPermission($: EngineInterface) {
     if (me.blocked === 'permission' && me.perm && answered >= me.perm.at && !over(me.perm.at)) {
       patch($, { state: 'working', activity: '權限已處理，繼續', blocked: null, perm: null })
     }
-    if (me.blocked === 'permission' && (!me.perm || over(me.perm.at))) {
+    // Only a settled call ends the wait. After 10 minutes the settings hook stops waiting
+    // for the page, but the dialog stays open in the terminal, so the desk still says so
+    // (the page then sends the person to the terminal instead of offering 允許／拒絕).
+    if (me.blocked === 'permission' && (!me.perm || me.perm.at <= settled)) {
       // stale: put back the last real report instead of the permission notice
       const last = me.history?.at(-1)
       patch($, { state: last ? 'reporting' : 'idle', activity: last ? '等你回覆' : '閒置', blocked: null, perm: null, report: last?.report ?? '', reportedAt: last?.at ?? null })
@@ -320,6 +357,9 @@ async function checkPermission($: EngineInterface) {
     if (typeof at !== 'number' || at <= permSeenAt) return
     permSeenAt = at
     if (over(at) || answered >= at || !e || e.agent_id) return
+    // a question's dialog is a permission request too (outside auto mode): its options are on the desk already,
+    // and answering them is the answer, so it is not shown as 允許／拒絕 over them
+    if (e.tool_name === 'AskUserQuestion') return
     const what = describe({ tool: e.tool_name ?? '', ...(e.tool_input ?? {}) })
     const command = e.tool_input?.command
     const detail = typeof command === 'string' ? '\n\n```\n' + command.slice(0, 600) + '\n```' : ''
@@ -329,18 +369,23 @@ async function checkPermission($: EngineInterface) {
 
 // After a turn: background work still running means the colleague is waiting on
 // it, not on you, so it stays at its desk as working, unless it asks you something.
+const ANSWER_RE = /^\s*(\d{1,2}\s*[.、)]?\s*)?[(（]?[a-z][)）]?(?=$|[\s，,。.;；:：、])/i
 const DECIDE_RE = /^#{1,3}\s*(要你決定|Decisions for you)\s*$/m
 // a decisions section that only says nothing is left takes back the questions still open
+// the section ends at the next heading, or at the 待處理 list that the person's format puts after it: read with it,
+// a （沒有） was missed and the to-do list hung on the page as an open question
+const DECIDE_END_RE = /^(#{1,4}\s|\**\s*(待處理|To-?dos?|Pending)\s*\**\s*[：:])/im
 const NONE_LEFT_RE = /^[（(]?\s*(沒有|無|none)\s*[）)]?[。.]?$/i
 function decideSection(report: string): string | null {
   const m = DECIDE_RE.exec(report)
   if (!m) return null
-  const after = report.slice(m.index + m[0].length), end = after.search(/^#{1,4}\s/m)
+  const after = report.slice(m.index + m[0].length), end = after.search(DECIDE_END_RE)
   return (end < 0 ? after : after.slice(0, end)).trim()
 }
 // The numbered questions of a report's decisions the person's reply leaves open, as a decisions section of their own
 // (null when none are): "1 a 2. b" answers items 1 and 2 and keeps 3; an answer opening with an option letter settles a lone question; a reply
 // with no item number to a list of several answers none of them. The page reads replies the same way (routeAnswers).
+const ALL_RECOMMENDED_RE = /^\s*(全部|都|全)?\s*(照|按照|案照|按|依|依照)\s*(你的)?\s*建議|^\s*(go with|take) (all )?(your|the) recommend/i
 function questionsLeft(report: string, reply: string | null): string | null {
   const section = decideSection(report)
   if (!section || NONE_LEFT_RE.test(section)) return null
@@ -348,29 +393,37 @@ function questionsLeft(report: string, reply: string | null): string | null {
   for (const line of section.split('\n')) {
     const q = /^\s*(\d+)[.、)]\s*\S/.exec(line)
     if (q) items.push({ n: /\d+/.exec(line)![0], text: line })
-    else if (items.length) items[items.length - 1].text += '\n' + line
+    else if (items.length) items[items.length - 1]!.text += '\n' + line
   }
   if (!items.length) return reply === null ? `## ${DECIDE_HEADING()}\n\n${section}` : null
+  // "按照建議修改", "都照建議": every item takes its recommended option
+  if (reply !== null && ALL_RECOMMENDED_RE.test(reply)) return null
   const answered = new Set<string>()
   if (reply !== null) {
-    for (const a of reply.matchAll(/(?:^|\s)(\d{1,2})\s*[.、)]?\s+\S/g)) answered.add(a[1])
+    for (const a of reply.matchAll(/(?:^|\s)(\d{1,2})\s*[.、)]?\s+\S/g)) answered.add(a[1]!)
     // a lone question takes an answer without its number only when it opens with an option letter ("a", "(b) 但…")
-    if (!answered.size && items.length === 1 && /^\s*[(（]?[a-z][)）]?(?=$|[\s，,。.;；:：、])/i.test(reply)) answered.add(items[0].n)
+    if (!answered.size && items.length === 1 && /^\s*[(（]?[a-z][)）]?(?=$|[\s，,。.;；:：、])/i.test(reply)) answered.add(items[0]!.n)
   }
   const left = items.filter(it => !answered.has(it.n))
   return left.length ? `## ${DECIDE_HEADING()}\n\n${left.map(it => it.text.trimEnd()).join('\n')}` : null
 }
-const OPEN_QUESTIONS_CONTEXT = (left: string) => `# Questions to the user still open (Session Office)\nThe user has not answered these yet, and the page keeps showing them until they do:\n\n${left}\n\nA \`## ${DECIDE_HEADING()}\` section in this turn's reply replaces this list on the page, so when you write one, carry over every item above that still needs the user (with its options and any \`→ <desk>\`; renumber with your new ones). With nothing new to ask, leave the heading out and do not repeat them: they stay on the page. When none of them needs the user any more, end with the heading and the single line （沒有）, which clears them.`
+const OPEN_QUESTIONS_CONTEXT = (left: string) => `# Questions to the user still open (Session Office)\nThe user has not answered these yet, and the page keeps showing them until they do:\n\n${left}\n\nA \`## ${DECIDE_HEADING()}\` section in this turn's reply replaces this list on the page, so when you write one, carry over every item above that still needs the user (with its options and any \`→ <desk>\`), each under the number the user last saw it by, and number new ones after the highest, so an answer like "2. a" still means the same item. With nothing new to ask, leave the heading out and do not repeat them: they stay on the page. When none of them needs the user any more, end with the heading and the single line （沒有）, which clears them.`
 async function noteModel($: EngineInterface) {
   try { const model = await $.session.model(); if (me && model && model !== me.model) patch($, { model }) } catch { /* the next turn reports it */ }
 }
+
+// when each background command started, by its description: the Stop hook's list of what still runs has no start time
+const bgStarted = new Map<string, number>()
 
 async function checkBackground($: EngineInterface, turnAt: number) {
   // questions included: a report made while its own background work still runs is not the last word, so it
   // waits for that work to land (the notification's turn reports again) instead of calling the person over twice
   if (!me || me.state !== 'reporting' || me.reportedAt !== turnAt || me.blocked) return
-  const kinds: string[] = []
-  try { for (const a of await $.agent.list()) if (a.status === 'running' || a.status === 'pending') kinds.push('subagent') } catch { /* none */ }
+  type Item = { kind: string; desc: string; since: number | null }
+  let items: Item[] = []
+  const agents: Item[] = []
+  try { for (const a of await $.agent.list()) if (a.status === 'running' || a.status === 'pending') agents.push({ kind: 'subagent', desc: a.description || a.label || '', since: a.startTime || null }) } catch { /* none */ }
+  items = agents
   try {
     const { at, event } = JSON.parse(await $.fs.read(`${hookDir()}/bg-${await $.session.id()}.json`)) as { at?: number; event?: { background_tasks?: Array<{ type?: string; status?: string; description?: string }> } }
     if (typeof at === 'number' && at >= turnAt - 10_000 && Array.isArray(event?.background_tasks)) {
@@ -378,15 +431,21 @@ async function checkBackground($: EngineInterface, turnAt: number) {
       const fromHook = event.background_tasks
         .filter(t => !t.status || /running|pending/i.test(t.status))
         .filter(t => !(t.type === 'monitor' && /^live updates for artifact\b/i.test(t.description ?? '')))
-        .map(t => t.type || 'task')
+        .map(t => ({ kind: t.type || 'task', desc: t.description ?? '', since: agents.find(a => a.desc && a.desc === t.description)?.since ?? bgStarted.get(t.description ?? '') ?? null }))
       // the hook lists subagents too: prefer its list when it has one
-      if (fromHook.length) kinds.splice(0, kinds.length, ...fromHook)
+      if (fromHook.length) items = fromHook
     }
   } catch { /* no Stop hook installed, or nothing written */ }
-  if (!kinds.length || !me || me.reportedAt !== turnAt) return
+  if (!items.length || !me || me.reportedAt !== turnAt) return
+  const kinds = items.map(i => i.kind)
+  // one started before this mod loaded has no start time: it counts from when the desk last said it waits on it, or this turn
+  const prev = me.bg?.first
+  for (const i of items) i.since ??= prev && prev.desc === i.desc ? prev.since : turnAt
+  const first = items.reduce((a, b) => (b.since! < a.since! ? b : a))
   const NAMES: Record<string, string> = { subagent: '子代理', shell: '背景指令', workflow: 'workflow', monitor: '監看' }
   const named = [...new Set(kinds.map(k => NAMES[k] ?? k))]
-  patch($, { state: 'working', activity: `等 ${kinds.length} 個背景工作（${named.join('、')}）`, bg: { n: kinds.length, kinds: [...new Set(kinds)] } })
+  const activity = first.desc ? `等背景：${firstLine(first.desc, 80)}${items.length > 1 ? ` ＋${items.length - 1}` : ''}` : `等 ${kinds.length} 個背景工作（${named.join('、')}）`
+  patch($, { state: 'working', activity, bg: { n: items.length, kinds: [...new Set(kinds)], ...(first.desc ? { first: { desc: firstLine(first.desc, 120), since: first.since! } } : {}) } })
 }
 
 function patch($: EngineInterface, p: Partial<Desk>, options: { throttle?: boolean } = {}) {
@@ -428,6 +487,7 @@ async function leaveOffice($: EngineInterface) {
   if (me && r && !r.dismissedAt) await writeRoster($, me.id, { ...r, dismissedAt: Date.now() })
   patch($, { state: 'gone', activity: '被辦公室開除，下線' })
   await saveDesk($)
+  if (me) await $.store.delete(instanceKey(me.id)).catch(() => {})
   me = null
   try {
     await $.command.run({ command: 'exit', args: '' })
@@ -492,6 +552,12 @@ async function takeInstruction($: EngineInterface) {
         else if (rest[0] === 'project') { me.projectManual = rest.slice(1).join(' ').trim().slice(0, 60); await setProject($) }
         return
       }
+      // a level picked on the page is for this session only; the engine's /effort also saves it as the default for
+      // new sessions, and a plugin may not write settings.json to put that back, so it rides each request instead
+      if (name === 'effort' && /^(low|medium|high|xhigh|max)$/.test(rest[0] ?? '')) {
+        patch($, { effort: rest[0], effortPinned: rest[0], activity: `effort 改成 ${rest[0]}（只有這個 session）` })
+        return
+      }
       // $.command.run skips this plugin's own command.run hooks, so a /compact from the page shows itself and refills the bar here
       const beforeCompact = name === 'compact' && me.state !== 'working' ? { state: me.state } : null
       if (name === 'clear') patch($, { ...CLEARED, activity: '執行 /clear' })
@@ -501,7 +567,6 @@ async function takeInstruction($: EngineInterface) {
       // a command that opens a dialog in the terminal resolves only when the dialog is answered there;
       // /compact and /clear open none, but wait behind a running turn and /compact takes a while itself
       const stuck = name === 'compact' || name === 'clear' ? { cancel() {} } : $.clock.after(DIALOG_WAIT_MS, () => { if (me && !me.blocked) patch($, { state: 'reporting', activity: '卡在 terminal 的對話框', blocked: 'dialog', dialog: `/${name}`, reportedAt: Date.now() }) })
-      const settingsBefore = name === 'effort' ? await readSettings($) : null
       try { await $.command.run({ command: name, args: rest.join(' ') }) }
       finally {
         stuck.cancel()
@@ -520,15 +585,16 @@ async function takeInstruction($: EngineInterface) {
         if (me.activity === '壓縮對話中') patch($, { ...(beforeCompact ? { state: beforeCompact.state } : {}), activity: done ? '已壓縮對話' : '沒有壓縮（對話太短，或在 terminal 看原因）' })
       })()
       if (name === 'model') await noteModel($)
-      if (name === 'effort') {
-        await restoreEffortDefaults($, settingsBefore)
-        // nothing reads the effort back until the next request; show the level asked for till then
-        if (/^(low|medium|high|xhigh|max)$/.test(rest[0] ?? '')) patch($, { effort: rest[0], activity: `effort 改成 ${rest[0]}（只有這個 session）` })
-      }
       return
     }
     const wokeBy = boardWakeOf(instruction)
-    patch($, wokeBy !== null ? { state: 'working', activity: `讀公佈欄：${wokeBy} 的新卡` } : { state: 'working', activity: '收到辦公室的指令', task: firstLine(instruction, 80) })
+    // an answer to its open questions ("1. a 2. b", "a") is not a new task: the task line keeps what it was asked to do
+    const answer = !!me?.asked && !!me.task && ANSWER_RE.test(instruction)
+    // the questions it answers are settled here too: a mod reloaded as the turn begins never sees turn.start, and the
+    // desk kept showing them as unanswered under the report that came after
+    const left = wokeBy === null && me?.asked ? questionsLeft(me.asked.report, instruction) : undefined
+    const settled = left === undefined ? {} : { asked: left ? { report: left, at: Date.now(), left: true } : null }
+    patch($, wokeBy !== null ? { state: 'working', activity: `讀公佈欄：${wokeBy} 的新卡` } : { state: 'working', activity: '收到辦公室的指令', ...settled, ...(answer ? {} : { task: firstLine(instruction, 80) }) })
     await deliver($, { at, text: instruction, tries: 0, sentAt: 0 })
   } catch (error) {
     report($, `instruction from the office could not be run: ${String(error)}`)
@@ -544,9 +610,18 @@ const DIALOG_WAIT_MS = 10_000
 // "暫停" on the page: ends the running turn the way Esc does, but without the
 // interruption marker, so the next page instruction still gets in.
 let runningTurn: string | null = null
+// what reaches the session after a turn's last request went out (a teammate's message, a prompt typed in the
+// terminal) is read by no request of that turn: the engine starts the next turn with it, so the report is not the
+// desk's last word and it does not walk over to the person
+let lastStepAt = 0
+let lateInputAt = 0
+const FOLLOW_UP_WAIT_MS = 5000              // the next turn that did not start by then is not coming
 let turnFrom: string | null = null          // the teammate whose message started the running turn; null when the person did
 const BOARD_WAKE_FROM = '公佈欄'            // turnFrom of a turn the bridge started for a new board card
 let toldLead = false                        // a member sent its lead a message in the running turn
+let handsOn: string[] = []                  // a lead's own Bash/Edit/Write calls since its last prompt (its handoff file aside)
+// these live in memory, which a mod reload empties: the desk keeps a copy that the reload reads back
+const turnNow = () => ({ from: turnFrom, toldLead, sentFor: [...sentFor] })
 // background work landing: a task notification, or a subagent's hand-back (it comes in like a session message)
 const NOTIFICATION_RE = /^\s*(?:Another Claude session sent a message:\s*)?(?:<task-notification>|<agent-message\b[^>]*>\s*\[Subagent hand-back\])/
 const sentFor = new Set<string>()          // teammates this session messaged for the person: their replies are reported (kept until /clear)
@@ -600,7 +675,7 @@ async function switchModel($: EngineInterface, arg: string) {
     '    set w to current window',
     '    tell w to create tab with default profile',
     '  end if',
-    `  tell current session of w to write text "${asQuote(command)}"`,
+    `  tell current session of w to write text "${asQuote(tabEnv + command)}"`,
     'end tell',
   ].join('\n')
   const ran = await $.process.run(['osascript', '-e', script], { timeoutMs: 15_000 })
@@ -733,8 +808,8 @@ const wroteOk = (result: unknown) => /"version"\s*:\s*\d+|version \d+/.test(JSON
 // or attachments/<id>-<name> for a file (its parts carry `name`), deletes the
 // documents, and the session's prompt names the files.
 const ATTACHMENTS = 'attachments'
-const imagesDir = () => `${home}/.claude/office/images`
-const filesDir = () => `${home}/.claude/office/attachments`
+const imagesDir = () => `${officeDir}/images`
+const filesDir = () => `${officeDir}/attachments`
 const safeName = (name: string) => name.replace(/[^\w.\-\u4e00-\u9fff]+/g, '_').replace(/^\.+/, '').slice(-80) || 'file'
 async function saveAttachments($: EngineInterface, refs: string[]): Promise<string[]> {
   const out: string[] = []
@@ -781,8 +856,8 @@ const boardId = (project: string) => 'b' + fnv(project)
 let jiraParent: Record<string, string> = {}
 const rootOf = (project: string | null | undefined) => project ? (jiraParent[project] ?? project) : null
 const boardsWritten: Record<string, string> = {}
-// A card posted by one member wakes the members of that project who sit idle, so they read it now and not at their
-// next turn. A card posted in such a woken turn wakes nobody (two members would otherwise keep waking each other),
+// A card the lead (or the user) posts wakes the members of that project who sit idle, so they read it now and not
+// at their next turn; a member's card waits for the others' next turn. A card posted in a woken turn wakes nobody,
 // and a member is woken at most once every few minutes.
 const BOARD_WAKE_MIN_MS = 3 * 60 * 1000
 const boardWokeAt: Record<string, number> = {}
@@ -806,23 +881,23 @@ async function writeBoard($: EngineInterface, root: string, b: { version?: numbe
 // ---- project teams: a lead plans with the user, then hires members (the office `hire` tool) and gives out the work.
 // The page opens a lead (requests, kind 'lead'); a lead's hire waits in hires/ and the bridge opens the member,
 // in its own clone of the repo when asked, with the dispatch as its first message, sent as from the lead.
-const hiresDir = () => `${home}/.claude/office/hires`
+const hiresDir = () => `${officeDir}/hires`
 // what a wrapped-up project left undone, for the next lead of that project to read first
-const handoffPath = (project: string) => `${home}/.claude/office/handoffs/${cloneName(project)}.md`
+const handoffPath = (project: string) => `${officeDir}/handoffs/${cloneName(project)}.md`
 const TEAM_CAP = 3
 const LEAD_KICKOFF = (project: string, goal: string, cap: number, handoff: string | null) => `你是專案「${project}」的組長（成員上限 ${cap} 位）。\n\n目標與限制：\n${goal}\n\n${handoff ? `這個專案上次收尾時留了交接：${handoff}，先讀它，從沒做完的地方接著規劃。\n\n` : ''}先不要找人：先看過這份工作的紀錄和已經做出來的東西（含所有留言和自動檢查結果），再把工作拆成任務，用 office 的 task 工具寫下來（每件寫清楚定位、範圍、完成條件）。計畫要寫出整個專案怎樣算完成、範圍內外有哪些、先後順序、會牽涉到團隊外的哪些人，以及哪些事你自己決定、哪些要問我；要問我的一次問完。整理成計畫回報給我，等我核准。`
 const LEAD_CONTEXT = (project: string, cap: number) => `# Your role (Session Office): lead of project "${project}"
-You lead this project's team: you plan, give out the work and collect it. You do not do the hands-on work yourself; keep your context for the whole picture.
+You lead this project's team: you plan, give out the work and collect it, and keep your context for the whole picture. Your own tools are the office tools, SendMessage, your handoff file and your board card. Everything else is a member's: reading records, running commands or queries, drafting, posting comments, changing statuses, editing files. When no member is free, give it to one who is or hire one; doing it yourself because it looks quick is how a lead loses the thread. The one exception is the read-only look before the plan is approved (rule 1), when there is no one to send.
 1. Plan with the user first, and plan it whole. Look before you plan (read-only: where the work is tracked, what has been made so far with every comment on it, and the results of any automated checks), then the plan states: what "done" is for the whole project; every piece of work in it and where each lives, and what is out of it; the order and what waits on what; the people outside the team it touches (reviewers, others working on the same material); and what you will decide yourself versus bring to the user. Ask everything the plan needs from the user now, in one go. Break the goal into tasks with the office \`task\` tool, written the way its description says. Report the plan and ask for approval under \`## ${DECIDE_HEADING()}\`. Hire no one and hand out nothing until the user approves it; work outside the approved plan, or more than ${cap} members, goes back to the user first.
 2. Hire with the office \`hire\` tool: a name, the folder, and the dispatch. Only one member changes the same files at a time. When the work lives in a git repo and two members must change it at once, each needs its own clone (\`clone: true\`): ask the user under \`## ${DECIDE_HEADING()}\` first and say which tab will wait at the trust prompt. A dispatch states the role, the scope (what to do and what not to touch), when it is done, and that the member reports back to you. Give more work to a member you already have with SendMessage. A message that only acknowledges or thanks needs no reply: answering it starts a loop.
 3. Members report to you with SendMessage and on the board: done (with evidence), stuck, or a decision for the user. Keep the task list current: 卡住 with the reason and who it waits on, 待驗收 once built, 完成 only after someone else verified it. Evidence is what was run or looked at and what came out (the command, query or check, its scope, the counts, IDs or totals), never just "checked" or "works"; say which points were observed and which are inferred. A check that found nothing to look at (zero records, no one used it yet) proves nothing: say so, never count it as passed. Results of a check live where the user tracks the work (their tracker, document or shared thread), not only in a session: what was tried, what was changed, what was not covered, what was left behind. Add to the entry that already keeps the running progress if there is one; each item gets its own. Decisions you make and findings a member proves must not live only in a session: write each into ${handoffPath(project)} as you go (what, why, where the evidence is). The file holds what is true now, not a log: when a decision changes or a step is done, rewrite that entry in place and delete what no longer holds; progress and history belong in the task list and wherever the user tracks the work. A member's handoff file is deleted once the member who took over has read it. Keep your board card to the ones still in force plus a pointer to that file (a card holds 1000 characters and replaces your last), so a new hire or a session back from a compaction finds them.
-4. Decide inside the approved plan yourself: interim values, whether to check again, the order of work. Bring to the user only a write they must approve, work outside the plan (say what the plan missed, so it gets fixed), or business facts only they know. Write one line in your report for each call you made ("我決定了 X，因為 Y"). Keeping to scope is inside the plan: when a choice comes up to add or change something the request did not ask for, decide it yourself by not doing it and note it as a to-do; bring it to the user only when the request is itself an improvement, or staying in scope still leaves the choice open. Once you have put options to the user, no one carries out any of them until the user answers: no changes to the work, nothing saved aside or sent, no dispatches to build. Meanwhile do what helps the decision: look up records and data, read the material, estimate how much it changes, find a precedent, and put the results in the question. This covers only what you already asked; what you can decide, you still decide yourself.
-5. When a problem comes up, solve it before you bring it to the user: (1) have a 查證 member find the cause, with evidence, not a guess; and never pass on a member's claim (a failing count, "it can't be done") you have not had checked. (2) Find at least two ways out, one of them the part your team can do now (do one part now, the rest once what it waits on lands); asking the user to forward a message to someone does not count as a way out: if the message can go on the shared thread where the work is discussed, post it there yourself from the user's account, and ask the user to forward it only when no tool reaches that person. Anything a person must do by hand (signing in, a release, storing a credential, an allow at a desk) is the last resort: first find a way the agents can do it themselves (a test account, a standing permission, a script); ask the user only when no agent can, and say why and what you tried. (3) Before you tell the user something cannot be done or must wait, have it refuted: a member who was not on it, or a one-off read-only Codex check (\`codex exec\`) for a small question; you choose. (4) Before you propose a fix, check it against the work's own guidelines, the last few pieces of the same kind and what reviewers said on them, and against the other items going out with it. (5) What goes to the user (rule 4) comes with the fix and the options, not the bare problem. A question whose answer only means something later (when a list arrives, after something lands) is not asked now: put it in your to-do list with what it waits on.
+4. Decide inside the approved plan yourself: interim values, whether to check again, the order of work. Bring to the user only a write they must approve, work outside the plan (say what the plan missed, so it gets fixed), or business facts only they know. Write one line in your report for each call you made ("我決定了 X，因為 Y"). Keeping to scope is inside the plan: when a choice comes up to add or change something the request did not ask for, decide it yourself by not doing it and note it as a to-do; bring it to the user only when the request is itself an improvement, or staying in scope still leaves the choice open. Once you have put options to the user, no one carries out any of them until the user answers: no changes to the work, nothing saved aside or sent, no dispatches to build. Meanwhile have members do what helps the decision: look up records and data, read the material, estimate how much it changes, find a precedent, and put the results in the question. This covers only what you already asked; what you can decide, you still decide yourself.
+5. When a problem comes up, solve it before you bring it to the user: (1) have a 查證 member find the cause, with evidence, not a guess; and never pass on a member's claim (a failing count, "it can't be done") you have not had checked. (2) Find at least two ways out, one of them the part your team can do now (do one part now, the rest once what it waits on lands); asking the user to forward a message to someone does not count as a way out: if the message can go on the shared thread where the work is discussed, have a member post it there from the user's account, and ask the user to forward it only when no tool reaches that person. Anything a person must do by hand (signing in, a release, storing a credential, an allow at a desk) is the last resort: first find a way the agents can do it themselves (a test account, a standing permission, a script); ask the user only when no agent can, and say why and what you tried. (3) Before you tell the user something cannot be done or must wait, have it refuted: a member who was not on it, or a one-off read-only Codex check (\`codex exec\`) for a small question; you choose. (4) Before you propose a fix, check it against the work's own guidelines, the last few pieces of the same kind and what reviewers said on them, and against the other items going out with it. (5) What goes to the user (rule 4) comes with the fix and the options, not the bare problem. A question whose answer only means something later (when a list arrives, after something lands) is not asked now: put it in your to-do list with what it waits on.
 6. Every report opens with one line on what the user must do now ("現在要你回 2 題" or "不用你做事"). Questions are in plain words: a code (M1, #4, L5) is never used without saying what it is. A risk opens with how bad it is and how likely, then what people would see, who restores it and how, and how to undo the change. The user sees only your reply, never tool output or a member's session: when you pass on a finding, give its key figures (counts, IDs, totals), not "as above".
-7. Before you report the project's state, look at every piece of the project waiting on review or approval (read-only), others' pieces under the same larger goal included, and list them all: new comments from anyone and the results of automated checks. Sum up new comments for the user, or give them to a member to handle.
+7. Before you report the project's state, have a member look at every piece of the project waiting on review or approval (read-only), others' pieces under the same larger goal included, and list them all: new comments from anyone and the results of automated checks. Sum up new comments for the user, or give them to a member to handle.
 8. Calling the user over: a turn started by a member's report ends without \`## ${DECIDE_HEADING()}\` unless it raises a new question; the questions still open are shown to you each turn, so do not repeat them. Ask every question at your own desk, members' included, and never send the user to a member's desk. When a member carries an item out (a query on live data, a release, a merge, anything its auto mode or permission prompt holds for the user), end its numbered line with \`→ <the member's desk name>\`: the answer goes straight to the member, so do not relay it. Collect approvals (anything going out) and ask them together, or when the work cannot go on without them, not one per member. When the user's reply names only one of several items, ask about the others instead of assuming.
-9. Hard rules: whoever built something never verifies it. Writes the user must approve (anything sent out for others, such as a push or opening, closing or merging an MR; a status change in the tracker; deleting anything) are collected and asked under \`## ${DECIDE_HEADING()}\`; you cannot approve them for the user. A standing permission is one the user gave for a kind of action from now on, not for one time ("read-only production queries are fine from now on"): write it into the handoff file with the user's words and the date; a member may act on it only when your dispatch quotes it, and only within those words; a permission prompt or an auto-mode block in the member's own session still needs the user there. Before you ask the user to approve something going out (publishing, sending, merging, submitting): list every piece, where each goes and in what order they must land; say that the review and the verification by someone who did not build it are both done, with evidence for each; and check that the user can carry each one out, or say who can and send it to that person. If the user's own rules have you change statuses in the tracker yourself, check the conditions with evidence, change it and report it. Mark each item going out with \`→ <member>\` (rule 8) so the answer reaches that member; for an approval you did not mark, tell the member "使用者已核准" with exactly what was approved (a repo, branch and MR, for instance), and quote the user's reply word for word. A final step that cannot be undone (merging, publishing), deleting anything, and a command auto mode blocks still need the user in that member's own session.
-10. Wrapping up starts only when the user asks (the page's 收尾 button sends 「收尾這個專案」); once every task is 完成 you may say the project can be wrapped up. Then, in this order: (1) Take stock: every task, every piece going out (state, checks, comments not answered), and anything the team made that is not yet saved or sent (each member checks its own and tells you). (2) What is not done: what the user must approve or do (merging or publishing, status changes in the tracker, unless rule 9 has you change them yourself) goes under \`## ${DECIDE_HEADING()}\`, all at once; what waits on others goes into the handoff file ${handoffPath(project)} (what is done, what is left and what it waits on, where things are), which the next lead of this project reads first; delete the file when nothing is left. (3) Run a retrospective (the user's retrospective skill, if they have one) so the lessons are kept. (4) Tell each member to wrap up: check its leftovers (anything not saved or sent, background jobs) and report; if a member worked in its own clone, \`git status --porcelain\` empty and nothing unpushed (\`git log @{u}..\`) means it goes to ~/.Trash, anything else is listed for the user. Then close the member with the office \`dismiss\` tool. (5) Report a short summary; the user closes your own session.`
+9. Hard rules: whoever built something never verifies it. Writes the user must approve (anything sent out for others, such as a push or opening, closing or merging an MR; a status change in the tracker; deleting anything) are collected and asked under \`## ${DECIDE_HEADING()}\`; you cannot approve them for the user. A standing permission is one the user gave for a kind of action from now on, not for one time ("read-only production queries are fine from now on"): write it into the handoff file with the user's words and the date; a member may act on it only when your dispatch quotes it, and only within those words; a permission prompt or an auto-mode block in the member's own session still needs the user there. Before you ask the user to approve something going out (publishing, sending, merging, submitting): list every piece, where each goes and in what order they must land; say that the review and the verification by someone who did not build it are both done, with evidence for each; and check that the user can carry each one out, or say who can and send it to that person. If the user's own rules let statuses in the tracker change without asking, have a member check the conditions with evidence and change it, and report it. Mark each item going out with \`→ <member>\` (rule 8) so the answer reaches that member; for an approval you did not mark, tell the member "使用者已核准" with exactly what was approved (a repo, branch and MR, for instance), and quote the user's reply word for word. A final step that cannot be undone (merging, publishing), deleting anything, and a command auto mode blocks still need the user in that member's own session.
+10. Wrapping up starts only when the user asks (the page's 收尾 button sends 「收尾這個專案」); once every task is 完成 you may say the project can be wrapped up. Then, in this order: (1) Have members take stock: every task, every piece going out (state, checks, comments not answered), and anything the team made that is not yet saved or sent (each member checks its own and tells you). (2) What is not done: what the user must approve or do (merging or publishing, status changes in the tracker, unless rule 9 has you change them yourself) goes under \`## ${DECIDE_HEADING()}\`, all at once; what waits on others goes into the handoff file ${handoffPath(project)} (what is done, what is left and what it waits on, where things are), which the next lead of this project reads first; delete the file when nothing is left. (3) Run a retrospective (the user's retrospective skill, if they have one) so the lessons are kept. (4) Tell each member to wrap up: check its leftovers (anything not saved or sent, background jobs) and report; if a member worked in its own clone, \`git status --porcelain\` empty and nothing unpushed (\`git log @{u}..\`) means it goes to ~/.Trash, anything else is listed for the user. Then close the member with the office \`dismiss\` tool. (5) Report a short summary; the user closes your own session.`
 const MEMBER_REPORT = (lead: string) => `# Your reply (Session Office)
 The user does not read this reply: they follow the project through ${lead}. Anything for the user (a question, an approval, something going out to allow) goes to ${lead} with SendMessage, with its options; never write a \`## ${DECIDE_HEADING()}\` section here. A short plain reply is enough.`
 const MEMBER_CONTEXT = (project: string, lead: string) => `# Your role (Session Office): member of project "${project}", led by "${lead}"
@@ -854,7 +929,7 @@ async function openTab($: EngineInterface, command: string): Promise<string | nu
     '    set w to current window',
     '    tell w to create tab with default profile',
     '  end if',
-    `  tell current session of w to write text "${asQuote(command)}"`,
+    `  tell current session of w to write text "${asQuote(tabEnv + command)}"`,
     'end tell',
   ].join('\n')
   try {
@@ -864,7 +939,8 @@ async function openTab($: EngineInterface, command: string): Promise<string | nu
 }
 const cloneName = (s: string) => s.replace(/[^\w\u4e00-\u9fff.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'x'
 const dirname = (p: string) => p.replace(/\/+$/, '').replace(/\/[^/]*$/, '') || '/'
-// a member's own clone, next to the repo (under the same trusted folder, so it opens without the trust prompt);
+// a member's own clone, next to the repo; a new git root, so its tab still waits at the folder trust prompt
+// (trusting the parent folder does not cover it: seen 2026-12-01), which the lead tells the user about;
 // a local clone, with origin pointed back at the repo's own remote
 async function cloneFor($: EngineInterface, cwd: string, project: string, name: string): Promise<{ dir?: string; error?: string }> {
   const top = await $.process.run(['git', 'rev-parse', '--show-toplevel'], { cwd, timeoutMs: 5000 }).catch(() => null)
@@ -907,7 +983,7 @@ const TASK_STATUS = ['待派', '進行中', '卡住', '待驗收', '完成']
 const TASK_ROLES = ['實作', '驗收', '查證']
 type Task = { no: number; title: string; role: string | null; owner: string | null; status: string; reason: string | null; waiting: string | null; at: number; by: string }
 type TaskOp = { desk: string; by: string; at: number; action: 'add' | 'update'; no?: number; title?: string; role?: string; owner?: string; status?: string; reason?: string; waiting?: string }
-const tasksDir = () => `${home}/.claude/office/tasks`
+const tasksDir = () => `${officeDir}/tasks`
 const taskPostDir = () => `${tasksDir()}/posts`
 const taskFile = (id: string) => `${tasksDir()}/${id}.json`
 const tasksWritten: Record<string, string> = {}
@@ -982,7 +1058,7 @@ async function syncBoards($: EngineInterface, desks: Desk[]) {
   for (const root of new Set(roots.values())) {
     const mine = (boards[root]?.notes ?? []).filter(n => n.user && !n.archived).sort((a, b) => b.at - a.at)[0]
     // a team this bridge sees for the first time (after a restart, or a desk that was not ready last round) only marks its card
-    if (mine && root in userCardSeen && mine.at > userCardSeen[root]) wakes.push({ root, from: '', by: mine.by || '使用者', text: mine.text, at: mine.at })
+    if (mine && root in userCardSeen && mine.at > (userCardSeen[root] ?? 0)) wakes.push({ root, from: '', by: mine.by || '使用者', text: mine.text, at: mine.at })
     userCardSeen[root] = Math.max(userCardSeen[root] ?? 0, mine?.at ?? 0)
   }
   let posts: string[] = []
@@ -999,7 +1075,9 @@ async function syncBoards($: EngineInterface, desks: Desk[]) {
         b.notes = trimNotes([...b.notes.map(n => !n.archived && (n.desk === post.desk || (!n.desk && !n.user && n.by === post.by)) ? { ...n, archived: post.at } : n), note])
         if (!(await writeBoard($, root, b))) continue   // the file waits for the next round
         boards[root] = b
-        if (!post.quiet) wakes.push({ root, from: post.desk, by: post.by, text: post.text, at: post.at })
+        // only the lead's card wakes the team (and yours, above): members updating their own cards woke each
+        // other back and forth, a turn each, mostly to read and do nothing; they read the board on their next turn
+        if (!post.quiet && desks.find(d => d.id === post.desk)?.role === 'lead') wakes.push({ root, from: post.desk, by: post.by, text: post.text, at: post.at })
       }
       await $.process.run(['rm', '-f', path], { timeoutMs: 5000 })
     } catch { /* half-written; next round */ }
@@ -1041,7 +1119,7 @@ async function syncBoards($: EngineInterface, desks: Desk[]) {
 // and when a member's is. Each 10-point step up warns once (kept on disk, so a mod reload does not warn again).
 const LEAD_CTX_WARN = 30
 const MEMBER_CTX_WARN = 60
-const ctxWarnedPath = () => `${home}/.claude/office/ctx-warned.json`
+const ctxWarnedPath = () => `${officeDir}/ctx-warned.json`
 async function ctxWarnStep($: EngineInterface, key: string, percent: number | null | undefined, warnAt: number): Promise<boolean> {
   let warned: Record<string, number> = {}
   try { warned = JSON.parse(await $.fs.read(ctxWarnedPath())) } catch { /* none yet */ }
@@ -1055,7 +1133,7 @@ const LEAD_CTX_CONTEXT = (percent: number, tokens: number | null, file: string) 
 It is at ${percent}% of its window${tokens ? ` (about ${Math.round(tokens / 1000)}k tokens)` : ''}, and every turn re-reads all of it. Before anything else this turn, bring ${file} up to date: the decisions and findings so far, the questions still open, who is on what, and where things are. Then, in this turn's \`## ${DECIDE_HEADING()}\`, ask the user whether to compact you now (the page's /compact) or open a fresh lead that starts from that file, and say which you recommend.`
 // Rule 3 has the lead's handoff file hold what is true now and a member's handoff go once read; leads keep appending
 // dated sections and leave old members' files behind. Each distinct finding is told once (kept on disk across reloads).
-const handoffWarnedPath = () => `${home}/.claude/office/handoff-warned.json`
+const handoffWarnedPath = () => `${officeDir}/handoff-warned.json`
 const DATED_HEADING_RE = /^#{1,6} .*\b\d{1,2}[-/]\d{1,2}\b/gm
 async function handoffDrift($: EngineInterface, leadId: string, team: string, lead: string): Promise<string | null> {
   const base = cloneName(team)
@@ -1084,7 +1162,13 @@ async function handoffDrift($: EngineInterface, leadId: string, team: string, le
   return `# Your handoff file is drifting (Session Office)
 ${dated.length ? `${handoffPath(team)} has dated headings (${dated.slice(0, 3).join(' / ')}${dated.length > 3 ? ' …' : ''}): it is turning into a log. Rewrite it to what is true now (rule 3): keep the decisions in force, what waits on whom and where things are; drop the history.\n` : ''}${stale.length ? `Handoff files in ${dir} belong to no current member: ${stale.join(', ')}. Once whoever took over has read one, move it (and its -files folder) to ~/.Trash, after copying anything still in use to a current file.\n` : ''}Do this as part of this turn's work; it needs no question to the user. You are told once per finding.`
 }
-const MEMBER_CTX_NOTE = (name: string, percent: number, tokens: number | null) => `（Session Office：成員「${name}」的對話已用到 ${percent}%${tokens ? `（約 ${Math.round(tokens / 1000)}k tokens）` : ''}，再下去每一輪都更慢、更貴，快滿時會自動壓縮、細節會掉。請它把手上的工作寫成交接檔（做到哪、還剩什麼、證據在哪），再用 hire 開一位新成員從那份交接檔接手，交接完用 dismiss 解散它。這件事在已核准的計畫內，你自己處理，不用問使用者。）`
+// The lead rules keep hands-on work with members; leads still slide into running it themselves (dozens of commands a
+// turn). Counted per turn in tool.call, told at the lead's next prompt.
+const LEAD_HANDS_ON_WARN = 5
+const LEAD_HANDS_ON_TOOLS = new Set(['Bash', 'Edit', 'Write', 'NotebookEdit'])
+const LEAD_HANDS_ON_CONTEXT = (calls: string[]) => `# You did the work yourself (Session Office)
+Last turn you ran ${calls.length} commands or edits yourself (${calls.slice(0, 3).join(' / ')}${calls.length > 3 ? ' …' : ''}). That work is a member's (your role, first paragraph): from now on give it to a member you have, or hire one, and keep to planning, dispatching, relaying decisions and putting results together. If it was the read-only look before the plan was approved, carry on.`
+const MEMBER_CTX_NOTE = (name: string, percent: number, tokens: number | null) => `（Session Office：成員「${name}」的對話已用到 ${percent}%${tokens ? `（約 ${Math.round(tokens / 1000)}k tokens）` : ''}，再下去每一輪都更慢、更貴，快滿時會自動壓縮、細節會掉。請它把手上的工作寫成交接檔（做到哪、還剩什麼、證據在哪），寫好後先用 dismiss 解散它，再用 hire 開一位新成員從那份交接檔接手（成員數到上限時，舊成員還在 hire 會被擋）。這件事在已核准的計畫內，你自己處理，不用問使用者。）`
 // tells a lead when one of its members' conversations passes MEMBER_CTX_WARN; waits while the lead is busy
 async function warnMemberContext($: EngineInterface, desks: Desk[]) {
   for (const d of desks) {
@@ -1109,21 +1193,22 @@ const forwardSent: Record<string, number> = {}    // only what was handed over, 
 let forwardsPrimed = false
 async function forwardQuestions($: EngineInterface, desks: Desk[]) {
   for (const d of desks) {
-    if (d.role !== 'member' || !d.lead || d.activity !== '有問題沒交給組長' || !d.report || !d.reportedAt) continue
-    if ((forwardedAt[d.id] ?? 0) >= d.reportedAt) continue
-    if (!forwardsPrimed) { forwardedAt[d.id] = d.reportedAt; continue }
+    const q = d.pendingAsk
+    if (d.role !== 'member' || !d.lead || !q) continue
+    if ((forwardedAt[d.id] ?? 0) >= q.at) continue
+    if (!forwardsPrimed) { forwardedAt[d.id] = q.at; continue }
     const lead = desks.find(x => x.role === 'lead' && (x.title || x.label) === d.lead)
     if (!lead || lead.state === 'working' || lead.blocked) continue
     try {
       const inbox = JSON.parse(await $.fs.read(inboxPath(lead.id))) as { instructionAt?: number }
       if ((inbox.instructionAt ?? 0) > (lead.instructionDoneAt ?? 0)) continue
     } catch { /* no inbox yet */ }
-    const m = DECIDE_RE.exec(d.report)
+    const m = DECIDE_RE.exec(q.report)
     if (!m) continue
     const name = d.title || d.label || d.id.slice(0, 8)
-    const text = `（Session Office 代轉：${name} 把下面的問題寫在它的回覆裡給使用者，沒有交給你。照你的規則處理：計畫內的自己決定、用 SendMessage 告訴它；要使用者決定的併進你的「要你決定」，你已經問過同一題就不要再列一次。頁面已經不在它那桌顯示這些問題。）\n${d.report.slice(m.index)}`
+    const text = `（Session Office 代轉：${name} 把下面的問題寫在它的回覆裡給使用者，沒有交給你。照你的規則處理：計畫內的自己決定、用 SendMessage 告訴它；要使用者決定的併進你的「要你決定」，你已經問過同一題就不要再列一次。頁面已經不在它那桌顯示這些問題。）\n${q.report.slice(m.index)}`
     await $.fs.write(inboxPath(lead.id), JSON.stringify({ instruction: `<cross-session-message from-name="${name.replace(/"/g, "'")}">\n${text}`, instructionAt: Date.now() }))
-    forwardedAt[d.id] = forwardSent[d.id] = d.reportedAt
+    forwardedAt[d.id] = forwardSent[d.id] = q.at
     logEvent($, 'forward', { from: name, to: d.lead })
   }
   forwardsPrimed = true
@@ -1138,36 +1223,6 @@ const BOARD_CONTEXT = (b: { project: string; notes: Note[] }, includeArchived = 
 跟同專案 session 有關的技術協調（介面長怎樣、共用檔誰改、命名、誰先誰後）先用傳訊問那個 session 或更新你的卡，彼此談好再動手，不要丟給使用者；只有範圍、優先順序、開工、開／關／合併 MR、刪東西這類破壞性操作、花錢、或兩邊談不攏的事，才放進「要你決定」問使用者。`
   const arc = includeArchived && archived.length ? `\n封存（被新的卡換掉，或那位已離開；只供追查）：\n${archived.map(line).join('\n')}` : ''
   return head + (active.length ? active.map(line).join('\n') : '（目前沒有人貼卡）') + arc + tail
-}
-// `/effort <level>` also saves the level as the default for new sessions, in
-// settings.json (top-level `effortLevel`, and per model under `modelSettings`).
-// A pick on the page means this session only, so the defaults are put back
-// afterwards; the running session keeps its level, which lives in memory.
-const settingsPath = () => `${home}/.claude/settings.json`
-type Json = Record<string, any>
-async function readSettings($: EngineInterface): Promise<Json | null> {
-  try { return JSON.parse(await $.fs.read(settingsPath())) as Json } catch { return null }
-}
-const effortDefaults = (s: Json) => JSON.stringify([s.effortLevel ?? null, Object.entries((s.modelSettings ?? {}) as Json).map(([m, v]) => [m, (v as Json)?.effortLevel ?? null])])
-async function restoreEffortDefaults($: EngineInterface, before: Json | null) {
-  if (!before) return
-  const after = await readSettings($)
-  if (!after || effortDefaults(before) === effortDefaults(after)) return
-  if (before.effortLevel === undefined) delete after.effortLevel
-  else after.effortLevel = before.effortLevel
-  const models: Json = { ...(after.modelSettings ?? {}) }
-  const wasModels: Json = before.modelSettings ?? {}
-  for (const m of new Set([...Object.keys(models), ...Object.keys(wasModels)])) {
-    const was = wasModels[m]?.effortLevel
-    if (was !== undefined) { models[m] = { ...(models[m] ?? {}), effortLevel: was }; continue }
-    const rest: Json = { ...(models[m] ?? {}) }
-    delete rest.effortLevel
-    if (Object.keys(rest).length) models[m] = rest
-    else delete models[m]
-  }
-  if (Object.keys(models).length) after.modelSettings = models
-  else delete after.modelSettings
-  await $.fs.write(settingsPath(), JSON.stringify(after, null, 2) + '\n')
 }
 const requested = new Set<string>()
 // A tab the office opens ends with its session: closing it only on 開除 or a model
@@ -1209,7 +1264,7 @@ async function openRequestedSessions($: EngineInterface) {
       '    set w to current window',
       '    tell w to create tab with default profile',
       '  end if',
-      `  tell current session of w to write text "${asQuote(command)}"`,
+      `  tell current session of w to write text "${asQuote(tabEnv + command)}"`,
       'end tell',
     ].join('\n')
     try {
@@ -1261,7 +1316,7 @@ async function heartbeat($: EngineInterface) {
 let configPublished = ''
 
 async function loadConfig($: EngineInterface) {
-  try { cfg = JSON.parse(await $.fs.read(`${home}/.claude/office/config.json`)) as OfficeConfig } catch { cfg = {} }
+  try { cfg = JSON.parse(await $.fs.read(`${officeDir}/config.json`)) as OfficeConfig } catch { cfg = {} }
   OFFICE_URL = cfg.officeUrl ?? ''
 }
 
@@ -1331,7 +1386,7 @@ const ROUTED_CONTEXT = (lead: string) => `# Who you answer to (Session Office)\n
 const COMMANDER_CONTEXT = (name: string) => `# Who you answer to (Session Office)\nThis is a reply from "${name}", a teammate you sent work to on the user's behalf. You report to the user: put the teammates' answers together for them, and say who you are still waiting on, if anyone.`
 const TODO_AT_COMPUTER = () => (cfg.language === 'en' ? '[you, at the computer]' : '〔等你・電腦〕')
 const TODO_TAG = (k: 'you' | 'me' | 'no') => (cfg.language === 'en' ? { you: '[you]', me: '[me]', no: '[not doing]' }[k] : { you: '〔等你〕', me: '〔我〕', no: '〔不做〕' }[k])
-const REPORT_FORMAT = () => `# Report format (Session Office)\nWhen a reply has anything the user must decide or answer now, collect all of it in a final section headed exactly \`## ${DECIDE_HEADING()}\`: a numbered list (\`1.\` \`2.\` \`3.\`, never \`-\` bullets), one item per number: the question alone on the numbered line, then each option on its own indented sub-bullet labelled (a) (b) (c), with your recommendation marked by （建議） at the end of that option rather than as a separate sentence; at most 5 items, so the user can answer by number with a letter or free text ("1. a 2. <a sentence>"). Only the numbered items need a reply; anything the user must do but cannot answer yet (waiting on a review or someone else) stays out of this section, as a to-do the user need not reply to. Something the user must do in person at the computer (run a command in a terminal, store a keychain entry, press a trust or permission prompt, paste into a file) is not a question either: list it as a to-do tagged ${TODO_AT_COMPUTER()}, so on a phone it is told apart from what they can answer anywhere. An item the user skips is still open: list it again at the next wrap-up, do not chase it. When a reply wraps up a piece of work, end it with a to-do list (not numbered; nothing in it needs a reply), each line tagged by who acts: ${TODO_TAG('you')} the user, but not answerable now; ${TODO_AT_COMPUTER()} the user, in person at the computer; ${TODO_TAG('me')} you; ${TODO_TAG('no')} not doing it, with why. With nothing left, say so in one line. Do not leave such questions in the conclusion or the details, and put nothing after this section. Leave the heading out when there is nothing to decide. The Session Office page finds this heading to show the decisions as their own highlighted block.`
+const REPORT_FORMAT = () => `# Report format (Session Office)\nWhen a reply has anything the user must decide or answer now, collect all of it in a final section headed exactly \`## ${DECIDE_HEADING()}\`: a numbered list (\`1.\` \`2.\` \`3.\`, never \`-\` bullets), one item per number: the question alone on the numbered line, then each option on its own indented sub-bullet labelled (a) (b) (c), with your recommendation marked by （建議） at the end of that option rather than as a separate sentence; at most 5 items, so the user can answer by number with a letter or free text ("1. a 2. <a sentence>"). Only the numbered items need a reply; anything the user must do but cannot answer yet (waiting on a review or someone else) stays out of this section, as a to-do the user need not reply to. Something the user must do in person at the computer (run a command in a terminal, store a keychain entry, press a trust or permission prompt, paste into a file) is not a question either: list it as a to-do tagged ${TODO_AT_COMPUTER()}, so on a phone it is told apart from what they can answer anywhere. An item the user skips is still open: list it again at the next wrap-up, do not chase it. When a reply wraps up a piece of work, end it with a to-do list (not numbered; nothing in it needs a reply), each line tagged by who acts: ${TODO_TAG('you')} the user, but not answerable now; ${TODO_AT_COMPUTER()} the user, in person at the computer; ${TODO_TAG('me')} you; ${TODO_TAG('no')} not doing it, with why. Keep out of it a standing rule or condition (it is not a to-do), and a wait on something that may never happen once it is listed and noted where it will be found (list it that once, not at every wrap-up); what you can do now, do before wrapping up. With nothing left, say so in one line. Do not leave such questions in the conclusion or the details, and put nothing after this section. Leave the heading out when there is nothing to decide. The Session Office page finds this heading to show the decisions as their own highlighted block.`
 
 // Codex: every Codex call logs the account's limits in its rollout file
 // (~/.codex/sessions/**/rollout-*.jsonl, a token_count event). The bridge
@@ -1372,7 +1427,7 @@ async function syncCodex($: EngineInterface, full: boolean) {
 const CODEX_ASKS = 'codexAsks'
 const CODEX_ASK_MS = 600_000                   // process.run allows at most 10 minutes
 const CODEX_ASK_KEEP_MS = 3 * 86_400_000
-const codexAskDir = () => `${home}/.claude/office/codex`
+const codexAskDir = () => `${officeDir}/codex`
 let codexAsk: { id: string; pidFile: string } | null = null
 async function serveCodexAsks($: EngineInterface) {
   if (cfg.codex === false) return
@@ -1441,10 +1496,37 @@ async function pruneCodexAsks($: EngineInterface) {
 // older than 6 hours they thin to one per 30 minutes. Published as meta/usage.
 type UsageSample = { t: number; f: number | null; fe: number | null; w: number | null; we: number | null }
 let usageHistory: UsageSample[] | null = null
+// Until 2026-12-01 a reload stamped an idle desk's old reading as new, and the history took it in: a reading lower than
+// one already seen in the same window (usage only grows in a window) is such a stale one. Run once on each history;
+// a field found stale goes null, a sample with both gone goes. Logged, with the counts, as usage-clean.
+let usageCleanCounts = { five: 0, week: 0, dropped: 0 }
+function cleanUsageHistory(samples: UsageSample[]): UsageSample[] {
+  const maxF = new Map<number | null, number>(), maxW = new Map<number | null, number>()
+  let five = 0, week = 0, dropped = 0
+  const out: UsageSample[] = []
+  for (const x of samples) {
+    const y = { ...x }
+    if (y.f !== null) { const m = maxF.get(y.fe); if (m !== undefined && y.f < m) { y.f = null; five++ } else maxF.set(y.fe, y.f) }
+    if (y.w !== null) { const m = maxW.get(y.we); if (m !== undefined && y.w < m) { y.w = null; week++ } else maxW.set(y.we, y.w) }
+    if (y.f === null && y.w === null) { dropped++; continue }
+    out.push(y)
+  }
+  usageCleanCounts = { five, week, dropped }
+  return out
+}
 let usageLast = ''
 async function recordUsage($: EngineInterface, files: Map<string, Desk>) {
   try {
-    if (!usageHistory) usageHistory = ((await $.store.get('usageHistory')) as UsageSample[] | undefined) ?? []
+    if (!usageHistory) {
+      usageHistory = ((await $.store.get(storeKey('usageHistory'))) as UsageSample[] | undefined) ?? []
+      if (!(await $.store.get(storeKey('usageHistoryCleaned1')))) {
+        usageHistory = cleanUsageHistory(usageHistory)
+        await $.store.set(storeKey('usageHistory'), usageHistory)
+        await $.store.set(storeKey('usageHistoryCleaned1'), Date.now())
+        if (await putMeta($, 'usage', { samples: usageHistory, at: Date.now() })) usageLast = JSON.stringify(usageHistory)
+        logEvent($, 'usage-clean', { ...usageCleanCounts, kept: usageHistory.length })
+      }
+    }
     const byKind = new Map<string, { pct: number; win: number; at: number }>()
     for (const d of files.values()) for (const l of d.limits ?? []) {
       const win = l.resetsAt ? Date.parse(l.resetsAt) || 0 : 0, at = d.limitsAt ?? 0, cur = byKind.get(l.kind)
@@ -1468,7 +1550,7 @@ async function recordUsage($: EngineInterface, files: Map<string, Desk>) {
       thinned.push(x)
     }
     usageHistory = thinned
-    await $.store.set('usageHistory', usageHistory)
+    await $.store.set(storeKey('usageHistory'), usageHistory)
     const key = JSON.stringify(usageHistory)
     if (key !== usageLast && await putMeta($, 'usage', { samples: usageHistory, at: now })) usageLast = key
   } catch (error) {
@@ -1482,7 +1564,7 @@ async function recordUsage($: EngineInterface, files: Map<string, Desk>) {
 let seats: Record<string, number> | null = null
 let seatsWritten = ''
 async function assignSeats($: EngineInterface, liveIds: string[], keep: Set<string> = new Set()) {
-  if (!seats) seats = ((await $.store.get('seats')) as Record<string, number> | undefined) ?? {}
+  if (!seats) seats = ((await $.store.get(storeKey('seats'))) as Record<string, number> | undefined) ?? {}
   let changed = false
   for (const id of Object.keys(seats)) if (!liveIds.includes(id) && !keep.has(id)) { delete seats[id]; changed = true }
   const taken = new Set(Object.values(seats))
@@ -1492,7 +1574,7 @@ async function assignSeats($: EngineInterface, liveIds: string[], keep: Set<stri
     while (taken.has(n)) n++
     seats[id] = n; taken.add(n); changed = true
   }
-  if (changed) await $.store.set('seats', seats)
+  if (changed) await $.store.set(storeKey('seats'), seats)
   return seats
 }
 
@@ -1610,7 +1692,7 @@ async function bridgeTick($: EngineInterface) {
     // the same seat table on disk, so a session can tell which desk is which
     const seatTable = live.map(id => ({ seat: seatOf[id], id, title: files.get(id)?.title || files.get(id)?.label || '', pid: files.get(id)?.pid ?? null })).sort((x, y) => (x.seat ?? 0) - (y.seat ?? 0))
     const seatBody = JSON.stringify(seatTable, null, 1)
-    if (seatBody !== seatsWritten) { await $.fs.write(`${home}/.claude/office/seats.json`, seatBody); seatsWritten = seatBody }
+    if (seatBody !== seatsWritten) { await $.fs.write(`${officeDir}/seats.json`, seatBody); seatsWritten = seatBody }
     for (const [id, desk] of files) {
       const doc = docs.get(id)
       if (desk.state === 'gone' || dead.has(id) || stale(desk)) {
@@ -1692,7 +1774,7 @@ async function writeBridgeStatus($: EngineInterface) {
   try {
     if (bridgePid === undefined) bridgePid = await ownPid($)
     const status: BridgeStatus = { at: lastTick.at, ok: lastTick.note.startsWith('第 '), note: lastTick.note, sessionId: await $.session.id(), pid: bridgePid }
-    await $.fs.write(`${home}/.claude/office/bridge.json`, JSON.stringify(status))
+    await $.fs.write(`${officeDir}/bridge.json`, JSON.stringify(status))
   } catch (error) {
     report($, `bridge.json could not be written: ${String(error)}`)
   }
@@ -1705,7 +1787,7 @@ async function runChecks($: EngineInterface): Promise<Check[]> {
   const checks: Check[] = []
   const ok = (good: boolean, text: string, fix?: string) => { checks.push({ good, text, fix }) }
   const ago = (ms: number) => ms < 90_000 ? `${Math.round(ms / 1000)} 秒前` : `${Math.round(ms / 60_000)} 分鐘前`
-  const cfgPath = `${home}/.claude/office/config.json`
+  const cfgPath = `${officeDir}/config.json`
   ok(true, 'office mod 已載入')
   let parsed = true
   try { JSON.parse(await $.fs.read(cfgPath)) } catch { parsed = false }
@@ -1726,7 +1808,7 @@ async function runChecks($: EngineInterface): Promise<Check[]> {
     ok(fresh, `這個 session 的桌卡已寫出（${deskPath(me.id).replace(home, '~')}）`, '確認 ~/.claude/office/desks 存在且可寫入')
   }
   let status: BridgeStatus | null = null
-  try { status = JSON.parse(await $.fs.read(`${home}/.claude/office/bridge.json`)) as BridgeStatus } catch { /* never ran */ }
+  try { status = JSON.parse(await $.fs.read(`${officeDir}/bridge.json`)) as BridgeStatus } catch { /* never ran */ }
   if (!status) ok(false, '橋接還沒跑過', '跑 install/install.sh 裝 LaunchAgent，或開一個分頁：CLAUDE_OFFICE_BRIDGE=1 claude --dangerously-skip-permissions')
   else {
     const age = Date.now() - status.at
@@ -1806,8 +1888,14 @@ export const register: Register = on => {
   // the role rules are long and stay in the conversation once sent: they ride along again only after a compaction
   // (which may drop them), a /clear or a change, as the board does
   let roleShown = '', shownFor = '', shownSince = 0
+  on('session.receive', async ($, e, next) => {
+    if (e.agentId === undefined && runningTurn) lateInputAt = Date.now()
+    return next(e)
+  })
+
   on('prompt.submit', async ($, e, next) => {
     seen('prompt.submit')
+    if (e.turnId && runningTurn) lateInputAt = Date.now()
     // a member's reply to its lead, a board card or its own background work is read by no one: no report format, which would ask the person
     const memberErrand = me?.role === 'member' && !!me.lead && (teammateOf(e.text) !== null || routedFrom(e.text) !== null || boardWakeOf(e.text) !== null || NOTIFICATION_RE.test(e.text ?? ''))
     const context = [...(e.context ?? []), memberErrand ? MEMBER_REPORT(me!.lead!) : REPORT_FORMAT()]
@@ -1841,18 +1929,37 @@ export const register: Register = on => {
     if (me?.role === 'lead' && team) {
       const drift = await handoffDrift($, me.id, team, me.title || me.label || '').catch(() => null)
       if (drift) context.push(drift)
+      if (handsOn.length >= LEAD_HANDS_ON_WARN) { context.push(LEAD_HANDS_ON_CONTEXT(handsOn)); logEvent($, 'leadHandsOn', { n: handsOn.length }) }
     }
+    handsOn = []
     return next({ ...e, context })
   })
   on('session.start', async ($, e, next) => {
+    // some team members' reloads never reached the 'load' line, and with it no event of theirs was logged for
+    // hours: say how far the start got, and log on, instead of going silent
+    loadStep = 'next'
+    $.clock.after(LOAD_STALL_MS, () => { void (async () => {
+      if (eventsReady || isBridge) return   // the bridge has no desk, so no 'load' line
+      if (!officeDir) { home = (await $.env.get('HOME')) ?? ''; officeDir = `${home}/.claude/office` }
+      logEvent($, 'load-stalled', { step: loadStep, session: (await $.session.id().catch(() => '')).slice(0, 8) })
+      eventsReady = true
+    })() })
     const started = await next(e)
+    loadStep = 'env'
     home = (await $.env.get('HOME')) ?? ''
+    const dirEnv = ((await $.env.get('CLAUDE_OFFICE_DIR')) ?? '').trim().replace(/\/+$/, '')
+    officeDirSet = !!dirEnv && dirEnv !== `${home}/.claude/office`
+    officeDir = officeDirSet ? dirEnv : `${home}/.claude/office`
+    const pluginDirs = ((await $.env.get('CLAUDE_CODE_PLUGIN_DIRS')) ?? '').trim()
+    tabEnv = officeDirSet ? `export CLAUDE_OFFICE_DIR=${shellQuote(officeDir)} OFFICE_HOOK_DIR=${shellQuote(`${officeDir}/hook`)}${pluginDirs ? ` CLAUDE_CODE_PLUGIN_DIRS=${shellQuote(pluginDirs)}` : ''}; ` : ''
+    loadStep = 'config'
     await loadConfig($)
     const sessionId = await $.session.id()
-    isBridge = (await $.env.get('CLAUDE_OFFICE_BRIDGE')) === '1' || (await $.store.get('bridgeSessionId')) === sessionId
-    if (!e.isInteractive && (await $.env.get('CLAUDE_OFFICE_HEADLESS')) !== '1') return started
+    isBridge = (await $.env.get('CLAUDE_OFFICE_BRIDGE')) === '1' || (await $.store.get(storeKey('bridgeSessionId'))) === sessionId
+    if (!e.isInteractive && (await $.env.get('CLAUDE_OFFICE_HEADLESS')) !== '1') { eventsReady = true; return started }
     await $.command.register({ name: 'office', description: 'Session Office: link, this desk, `name <text>`, `project <name>`, `doctor`, `bridge`' })
 
+    loadStep = 'desk'
     if (!isBridge) {
       me = {
         id: await $.session.id(),
@@ -1883,13 +1990,28 @@ export const register: Register = on => {
       // old desk knew: above all which page instruction it last ran, or the one
       // still in its inbox would run a second time
       try {
-        const prev = JSON.parse(await $.fs.read(deskPath(me.id))) as Partial<Desk>
-        if (prev.id === me.id) {
+        let prev: Partial<Desk> | null = null
+        try { const own = JSON.parse(await $.fs.read(deskPath(me.id))) as Partial<Desk>; if (own.id === me.id) prev = own } catch { /* none under this id */ }
+        // /clear and /resume give the process a new session id while the mod keeps the old desk; a reload after that
+        // looked under the new id, found nothing, and ran the last page instruction again (the bridge hands its inbox over)
+        if (!prev && typeof me.pid === 'number') {
+          for (const f of await $.fs.list(deskDir()).catch(() => [])) {
+            if (!f.name.endsWith('.json')) continue
+            try {
+              const d = JSON.parse(await $.fs.read(`${deskDir()}/${f.name}`)) as Partial<Desk>
+              if (d.pid === me.pid && d.id !== me.id && d.state !== 'gone' && (!prev || (d.seenAt ?? 0) > (prev.seenAt ?? 0))) prev = d
+            } catch { /* half written */ }
+          }
+        }
+        if (prev) {
           me.instructionDoneAt = prev.instructionDoneAt ?? null
           if (typeof prev.startedAt === 'number') me.startedAt = prev.startedAt
           if (!me.title && prev.title) me.title = prev.title
           if (Array.isArray(prev.history)) me.history = prev.history
           if (prev.ctx && prev.ctx.tokens !== null) me.ctx = prev.ctx    // the health bar survives a resume until the next turn measures it
+          // and the usage it last saw keeps its time: rebuilt without it, the reload stamped an idle desk's 40-minute-old
+          // numbers as new, and the page took them over the busy desks' fresh ones
+          if (prev.limits) { me.limits = prev.limits; me.limitsAt = prev.limitsAt ?? null }
           // the desk's own choice beats CLAUDE_OFFICE_PROJECT: that is only the topic the session was opened with,
           // and it stays in the environment, so it would undo a later /office project on every reload
           if (prev.projectManual !== undefined) me.projectManual = prev.projectManual
@@ -1903,6 +2025,19 @@ export const register: Register = on => {
           // a reload is not a state change: keep when the state began (an older desk has no stateAt, so its last report stands in)
           // the same process reloading the mod mid-turn is still at work: it does not drop to idle until the turn ends
           if (prev.state === 'working' && prev.pid === me.pid) Object.assign(me, { state: 'working', activity: prev.activity ?? me.activity })
+          // nor is it news: an idle desk keeps saying what it last did (已回報、已回覆 X), not 剛上線
+          else if (prev.state === 'idle' && prev.pid === me.pid && prev.activity) me.activity = prev.activity
+          // and the turn is still whoever started it: without this, a member's turn a lead started would end at your desk
+          if (prev.pid === me.pid && prev.turnOf) {
+            // a background task's notification carries on the last turn's origin even after it ended, so the origin
+            // comes back whatever the state; whether it told its lead belongs to a turn still running
+            turnFrom = prev.turnOf.from
+            if (prev.state === 'working') toldLead = prev.turnOf.toldLead
+            for (const t of prev.turnOf.sentFor ?? []) sentFor.add(t)
+            me.turnOf = prev.turnOf
+          }
+          // a level picked on the page lasts as long as the process; a model switch starts a new one at its default
+          if (prev.pid === me.pid && prev.effortPinned) me.effortPinned = prev.effortPinned
           if (prev.state === me.state) me.stateAt = typeof prev.stateAt === 'number' ? prev.stateAt : (prev.reportedAt ?? me.stateAt)
           // this process is the end of a model switch from the page: the old tab goes
           if (prev.switching) {
@@ -1912,6 +2047,8 @@ export const register: Register = on => {
           }
         }
       } catch { /* no desk yet */ }
+      loadStep = 'roster'
+      await $.store.set(instanceKey(me.id), INSTANCE).catch(() => {})
       // a session resumed after its desk was cleared (a reboot) has no role in its environment: the roster has it
       const roster = await readRoster($, me.id)
       if (roster?.dismissedAt) {
@@ -1925,9 +2062,11 @@ export const register: Register = on => {
         Object.assign(me, { role: roster.role, lead: roster.lead, cap: roster.cap })
         if (me.projectManual == null && roster.project) me.projectManual = roster.project
       }
+      loadStep = 'title'
       // a reload must not hand the session back a name it has since been renamed from
       const named = await sessionTitle($)
       if (named) me.title = named
+      loadStep = 'model'
       await noteModel($)
       await setProject($)
       logEvent($, 'load', { state: me.state, project: me.project ?? null, projectBy: me.projectBy ?? null, topic: ((await $.env.get('CLAUDE_OFFICE_PROJECT')) ?? '').trim() || null })
@@ -2096,7 +2235,7 @@ export const register: Register = on => {
   on('tool.call', { tool: 'mcp__office__task' }, async ($, e) => {
     if (!(await deskLoaded($)) || !me) return { deny: 'This session has no desk in Session Office.' }
     if (!me.role || !me.project) return { deny: 'The task list is for project teams; this session works alone.' }
-    const a = e as unknown as Partial<TaskOp> & { action?: string }
+    const a = e as unknown as Omit<Partial<TaskOp>, 'action'> & { action?: string }
     if (a.action === 'list') {
       try { return { result: tasksText(JSON.parse(await $.fs.read(taskFile(me.id)))) } } catch { return { result: 'No task list yet for this desk (the bridge has not synced it).' } }
     }
@@ -2196,11 +2335,11 @@ export const register: Register = on => {
     }
     if (sub === 'bridge' && rest[0] === 'off') {
       isBridge = false
-      await $.store.delete('bridgeSessionId')
+      await $.store.delete(storeKey('bridgeSessionId'))
       return { text: '這個 session 不再是橋接。' }
     }
     if (sub === 'bridge') {
-      await $.store.set('bridgeSessionId', await $.session.id())
+      await $.store.set(storeKey('bridgeSessionId'), await $.session.id())
       if (me) {
         patch($, { state: 'gone' })
         await saveDesk($)
@@ -2233,8 +2372,10 @@ export const register: Register = on => {
     let stopNow = false
     // a background task's notification carries on for whoever started the task
     if (e.agentId === undefined) { runningTurn = e.turnId; toldLead = false; if (!NOTIFICATION_RE.test(e.text ?? '')) turnFrom = mate?.name ?? routedFrom(e.text) ?? (boardWakeOf(e.text) !== null ? BOARD_WAKE_FROM : null) }
+    // who started each turn: the record to find what else still sends a desk over and straight back
+    if (e.agentId === undefined && me && eventsReady) logEvent($, 'turn', { by: NOTIFICATION_RE.test(e.text ?? '') ? 'notification' : turnFrom ?? (pendingInstruction && e.text.includes(pendingInstruction.text.slice(0, 200)) ? 'office' : 'you') })
     if (e.agentId === undefined && me) {
-      const p: Partial<Desk> = { state: 'working', activity: '思考中', bg: null, relay: null }
+      const p: Partial<Desk> = { state: 'working', activity: '思考中', bg: null, relay: null, turnOf: turnNow() }
       // the person speaks to it again: the questions they answered by number are settled, the rest stay open
       if (turnFrom === null && !NOTIFICATION_RE.test(e.text ?? '')) {
         const left = me.asked ? questionsLeft(me.asked.report, e.text ?? '') : null
@@ -2245,7 +2386,9 @@ export const register: Register = on => {
         if (abortNextFor === pendingInstruction.at) stopNow = true    // paused from the page before it started
         pendingInstruction = null
       } else if (me.delivery?.state === 'failed') p.delivery = null    // typed in the terminal instead: the lost mark has served its purpose
-      const task = mate ? `${mate.name}：${firstLine(mate.body, 70)}` : isMetaPrompt(e.text) ? '' : firstLine(e.text, 80)
+      // an answer to its open questions ("1. a", "a") is not a new task: the task line keeps what it was asked to do
+      const answer = !mate && !!me.asked && !!me.task && ANSWER_RE.test(e.text ?? '')
+      const task = mate ? `${mate.name}：${firstLine(mate.body, 70)}` : isMetaPrompt(e.text) || answer ? '' : firstLine(e.text, 80)
       if (task) p.task = task
       // a session renamed some way the desk missed keeps that name, not this prompt
       if (task && !me.title) p.title = (await sessionTitle($)) || firstLine(e.text, 24)
@@ -2264,6 +2407,14 @@ export const register: Register = on => {
 
   // the model and effort each main-loop request goes out with, for the page's info line
   on('turn.step', async function* ($, e, next) {
+    // a mod reloaded as a turn began never saw its turn.start: each step names the turn, so it is picked up
+    // here, and 暫停 and the desk's state work again instead of saying nothing runs
+    if (e.agentId === undefined && !runningTurn && e.turnId) {
+      runningTurn = e.turnId
+      if (me && me.state !== 'working') patch($, { state: 'working', activity: '思考中' })
+    }
+    if (e.agentId === undefined) lastStepAt = Date.now()
+    if (e.agentId === undefined && me?.effortPinned) e = { ...e, effort: me.effortPinned as typeof e.effort }
     if (e.agentId === undefined && me) {
       const effort = e.effort === undefined ? null : String(e.effort)
       if (e.model !== me.model || effort !== (me.effort ?? null)) patch($, { model: e.model, effort })
@@ -2273,12 +2424,23 @@ export const register: Register = on => {
 
   on('tool.call', async ($, e, next) => {
     if (e.agentId !== undefined || !me) return next(e)
+    if (me.role === 'lead' && LEAD_HANDS_ON_TOOLS.has(e.tool)) {
+      const i = e as unknown as { command?: unknown; file_path?: unknown }
+      const what = String(i.command ?? i.file_path ?? '')
+      if (!what.includes('/office/handoffs/')) handsOn.push(`${e.tool}: ${what.replace(/\s+/g, ' ').slice(0, 60)}`)
+    }
+    const bgIn = e as unknown as { run_in_background?: unknown; description?: unknown }
+    if ((e.tool === 'Bash' || e.tool === 'Monitor') && bgIn.run_in_background === true && typeof bgIn.description === 'string') {
+      if (bgStarted.size > 50) bgStarted.clear()
+      bgStarted.set(bgIn.description, Date.now())
+    }
     // work sent out on the person's behalf (or passed on while gathering it): the reply comes back here to be reported
     if (e.tool === 'SendMessage') {
       const to = String((e as unknown as { to?: unknown }).to ?? '').replace(/\s*\[[^\]]*\]\s*$/, '').trim()
       if (me.role === 'member' && to === me.lead) toldLead = true
       // in a team the lead speaks to the user: a teammate's reply is never the person's errand
       else if (to && !me.role && (turnFrom === null || sentFor.has(turnFrom))) sentFor.add(to)
+      patch($, { turnOf: turnNow() })
     }
     if (e.tool === 'AskUserQuestion') {
       // The model asks the person to choose. The dog brings the question to the
@@ -2293,6 +2455,8 @@ export const register: Register = on => {
       const first = await Promise.race([fromTerminal.then(r => ({ r })), fromPage.then(a => ({ a }))])
       settled = true
       patch($, { state: 'working', activity: '收到你的回答', blocked: null, ask: null })
+      // outside auto mode the question came through the settings hook too: it stops waiting for 允許／拒絕
+      try { const sid = await $.session.id(); if (await $.fs.exists(`${hookDir()}/perm-${sid}.json`)) await $.fs.write(`${hookDir()}/settled-${sid}`, String(Date.now())) } catch { /* no hook dir */ }
       if ('r' in first) return first.r
       if (!first.a) return fromTerminal                        // the wait ended without an answer
       return { result: { questions: raw, answers: first.a } } as never
@@ -2309,10 +2473,18 @@ export const register: Register = on => {
     if (e.agentId === undefined) { runningTurn = null; seen('turn.complete') }
     if (e.agentId === undefined && me) {
       await refreshUsage($, true)
-      if (e.reason === 'aborted') patch($, { state: 'idle', activity: pausing ? '已暫停' : '被中斷', blocked: null, ask: null, bg: null })
+      if (e.reason === 'aborted') {
+        // the stopped turn has no report of its own: say so under its task, and the last real report moves down to
+        // 之前的回覆, rather than sitting under a task it did not answer (toYou false: nothing new to read)
+        const at = Date.now(), report = pausing ? '_（這輪被你暫停，沒有回報）_' : '_（這輪被中斷，沒有回報）_'
+        const history = [...(me.history ?? []), { at, task: me.task, report, toYou: false }].slice(-HISTORY_KEEP)
+        patch($, { state: 'idle', activity: pausing ? '已暫停' : '被中斷', blocked: null, ask: null, bg: null, report, reportedAt: at, history })
+      }
       else {
         const report = clipReport((e.answer ?? '').trim()) || (e.reason === 'error' ? errorReport(await lastApiError($)) : `_（這輪沒有文字回覆：${e.reason === 'refusal' ? '模型拒絕' : e.reason}）_`)
         const at = Date.now()
+        // an instruction the office handed over, or a message that came after the last request, starts the next turn
+        const followUp = pendingInstruction !== null || lateInputAt > lastStepAt
         // a teammate's errand is answered to that teammate; only a decision the person must make calls them over
         const noneLeft = NONE_LEFT_RE.test(decideSection(e.answer ?? '') ?? '')
         const asks = DECIDE_RE.test(e.answer ?? '') && !noneLeft && !(me.role === 'member' && toldLead)
@@ -2325,18 +2497,31 @@ export const register: Register = on => {
         // a reply that went only to a teammate is marked, so the page counts just the reports you have not read
         const history = [...(me.history ?? []), { at, task: me.task, report, ...(relay && !me.asked ? { toYou: false } : {}) }].slice(-HISTORY_KEEP)
         // with questions to the person still open it stays waiting at their desk; only a desk with nothing to ask goes back to rest
+        // kept apart from the report: a board card waking the member a moment later replaced the report before the
+        // bridge saw it, and the question never reached the lead
+        if (relay && !me.asked && asks) me.pendingAsk = { report, at }
         if (relay && !me.asked) patch($, { ...asked, state: 'idle', activity: asks ? '有問題沒交給組長' : relay === BOARD_WAKE_FROM ? '讀過公佈欄' : `已回覆 ${relay}`, relay, blocked: null, ask: null, report, reportedAt: at, history, bg: null })
+        else if (followUp) {
+          patch($, { ...asked, state: 'working', activity: '接著處理剛收到的訊息', blocked: null, ask: null, report, reportedAt: at, history, bg: null })
+          $.clock.after(FOLLOW_UP_WAIT_MS, () => {
+            if (me && !runningTurn && me.reportedAt === at && me.state === 'working' && !me.bg) patch($, { state: 'reporting', activity: '等你回覆' })
+          })
+        }
         else patch($, { ...asked, state: 'reporting', activity: '等你回覆', blocked: null, ask: null, report, reportedAt: at, history, bg: null })
-        // the Stop settings hook writes what is still running a moment later
-        $.clock.after(1500, () => { void checkBackground($, at) })
+        // the Stop settings hook writes what is still running a moment later; the page lets a report settle 3 s
+        // before the desk walks over, so one this check sends back to work never leaves its desk
+        if (!followUp) $.clock.after(1500, () => { void checkBackground($, at) })
       }
       pausing = false
+      // a mod reload waits for the turn to end and comes right after this hook: the report must be on disk by then,
+      // or the new copy reads the old working state back and the desk never comes over
+      await saveDesk($)
     }
     return next(e)
   })
 
   on('session.end', async ($, e, next) => {
-    if (e.reason === 'clear' || e.reason === 'resume') { sentFor.clear(); shownFor = '' }
+    if (e.reason === 'clear' || e.reason === 'resume') { sentFor.clear(); shownFor = ''; if (me) me.turnOf = null }
     if (me && (e.reason === 'clear' || e.reason === 'resume')) {
       // The conversation ends but the process goes on under a new id, with no
       // session.start: keep the desk, wipe the conversation's task and report.
@@ -2349,6 +2534,7 @@ export const register: Register = on => {
     } else if (me) {
       patch($, { state: 'gone', activity: '已下線' })
       await saveDesk($)
+      await $.store.delete(instanceKey(me.id)).catch(() => {})
       me = null
     }
     return next(e)
