@@ -239,9 +239,13 @@ under **Unreleased**.
   member, the one hire allowed before you approve). When you approve work or
   ask for an analysis, the lead's turn only gives it out and answers in a line
   or two, so it is free for your next request.
-- `docs/windows-edition.md`: design notes for running Session Office on
-  Windows (not built): what ties it to macOS today, a terminal interface to put
-  in front of iTerm2, and the order to build it in.
+- **Container edition (first version).** `install/container/` runs the bridge
+  and the sessions in one Linux container, in tmux windows, for Linux and
+  Windows: `run.sh <page URL> <project folder>`, then
+  `docker exec -it session-office tmux attach`. The mod opens, closes and
+  switches tabs through tmux there (`CLAUDE_OFFICE_TERMINAL`, or a session
+  started inside tmux) and through iTerm2 otherwise. Design notes:
+  `docs/container-edition.md`.
 - `install/deploy-mod.sh` puts `mod/` live at `~/.claude/office/live-mod` for a
   `CLAUDE_CODE_PLUGIN_DIRS` setup, so editing the repository no longer reloads
   every running session on each save.
