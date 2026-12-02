@@ -50,7 +50,7 @@ type Desk = {
   instructionDoneAt: number | null
   /** The session's own process id, so the bridge can tell a dead session from a quiet one and can end one that does not answer. */
   pid: number | null
-  /** The terminal the session runs in (`/dev/ttys012`), so 開除 can close its iTerm tab. */
+  /** Where the session runs: its tty (`/dev/ttys012`, an iTerm2 tab) or its tmux pane (`tmux:%5`), so 開除 can close it. */
   tty: string | null
   /** Set while the session waits on something only the person at the terminal can answer. */
   blocked: 'permission' | 'question' | 'dialog' | null
@@ -112,6 +112,10 @@ let officeDirSet = false
 // that office's store keys and the tabs it opens are kept apart from the one in use too
 const storeKey = (k: string) => officeDirSet ? `${officeDir}:${k}` : k
 let tabEnv = ''
+// The terminal the office opens and closes tabs in (`openTab`, `closeTerminal`): iTerm2 through
+// AppleScript, or tmux, where a container or a Linux machine runs its sessions. CLAUDE_OFFICE_TERMINAL
+// picks one; otherwise a session started inside tmux uses tmux, and any other uses iTerm2.
+let terminal: 'iterm' | 'tmux' = 'iterm'
 let me: Desk | null = null
 let isBridge = false
 // When each hook this mod depends on last ran in this process: a plugin of a higher tier
@@ -475,6 +479,8 @@ async function ownPid($: EngineInterface): Promise<number | null> {
 }
 
 async function ownTty($: EngineInterface): Promise<string | null> {
+  const pane = ((await $.env.get('TMUX_PANE')) ?? '').trim()
+  if (terminal === 'tmux') return /^%\d+$/.test(pane) ? `tmux:${pane}` : null
   try {
     const out = (await $.process.run(['sh', '-c', 'ps -o tty= -p $PPID'], { timeoutMs: 5000 })).stdout.trim()
     return /^tty\S+$/.test(out) ? `/dev/${out}` : null
@@ -667,22 +673,11 @@ async function switchModel($: EngineInterface, arg: string) {
   // the new tab waits for this process to end before resuming, so two processes never hold the session;
   // `; exit` closes the tab however the session later ends (see TAB_EXIT)
   const command = `cd ${shellQuote(cwd)} && while kill -0 ${pid} 2>/dev/null; do sleep 0.3; done; claude --resume ${id} --model ${shellQuote(arg)}${TAB_EXIT}`
-  const script = [
-    'tell application "iTerm2"',
-    '  if (count of windows) = 0 then',
-    '    set w to (create window with default profile)',
-    '  else',
-    '    set w to current window',
-    '    tell w to create tab with default profile',
-    '  end if',
-    `  tell current session of w to write text "${asQuote(tabEnv + command)}"`,
-    'end tell',
-  ].join('\n')
-  const ran = await $.process.run(['osascript', '-e', script], { timeoutMs: 15_000 })
-  if (ran.exitCode !== 0) {
+  const failed = await openTab($, command, me.title || me.label)
+  if (failed) {
     switching = false
     patch($, { state: 'idle', activity: '換模型失敗：開不了新的 terminal 分頁', switching: null })
-    report($, `model switch: osascript failed: ${ran.stderr.trim().slice(0, 200)}`)
+    report($, `model switch: could not open a tab: ${failed.slice(0, 200)}`)
     return
   }
   try { await $.command.run({ command: 'exit', args: '' }) } catch {
@@ -919,8 +914,17 @@ async function trustedAncestor($: EngineInterface, cwd: string): Promise<string 
   for (let d = dirname(cwd); d && d !== '/' && d.startsWith(home); d = dirname(d)) if (trusted[d]) return d
   return null
 }
-// opens a command in a new iTerm2 tab of the front window
-async function openTab($: EngineInterface, command: string): Promise<string | null> {
+// opens a command in a new tab: a window of this tmux session, or an iTerm2 tab of the front window;
+// returns why it failed, or null
+async function openTab($: EngineInterface, command: string, name = ''): Promise<string | null> {
+  if (terminal === 'tmux') {
+    try {
+      // -d: the new window does not take the screen from whoever is looking at this one
+      // named after the session, so the window list says who is where
+      const ran = await $.process.run(['tmux', 'new-window', '-d', ...(name ? ['-n', name.slice(0, 30)] : []), tabEnv + command], { timeoutMs: 15000 })
+      return ran.exitCode === 0 ? null : ran.stderr.trim().slice(0, 300) || `tmux exit ${ran.exitCode}`
+    } catch (error) { return String(error).slice(0, 300) }
+  }
   const script = [
     'tell application "iTerm2"',
     '  if (count of windows) = 0 then',
@@ -969,7 +973,7 @@ async function openHires($: EngineInterface) {
     if (h.clone) { const c = await cloneFor($, h.cwd, h.project, h.name); if (c.error) error = c.error; else cwd = c.dir! }
     if (!error) {
       const first = `<cross-session-message from-name="${h.lead.replace(/"/g, "'")}">\n${h.task}`
-      error = await openTab($, `cd ${shellQuote(cwd)} && CLAUDE_OFFICE_TITLE=${shellQuote(h.name)} CLAUDE_OFFICE_PROJECT=${shellQuote(h.project)} CLAUDE_OFFICE_ROLE=member CLAUDE_OFFICE_LEAD=${shellQuote(h.lead)} claude ${shellQuote(first)}` + TAB_EXIT)
+      error = await openTab($, `cd ${shellQuote(cwd)} && CLAUDE_OFFICE_TITLE=${shellQuote(h.name)} CLAUDE_OFFICE_PROJECT=${shellQuote(h.project)} CLAUDE_OFFICE_ROLE=member CLAUDE_OFFICE_LEAD=${shellQuote(h.lead)} claude ${shellQuote(first)}` + TAB_EXIT, h.name)
     }
     logEvent($, error ? 'hire-failed' : 'hire', { project: h.project, lead: h.lead, name: h.name, cwd, ...(error ? { reason: error } : {}) })
   }
@@ -1256,24 +1260,9 @@ async function openRequestedSessions($: EngineInterface) {
       : doc.data.kind === 'lead'
       ? `cd ${shellQuote(cwd)} && CLAUDE_OFFICE_TITLE=${shellQuote(`${project} 組長`)} CLAUDE_OFFICE_PROJECT=${shellQuote(project)} CLAUDE_OFFICE_ROLE=lead CLAUDE_OFFICE_CAP=${cap} claude ${shellQuote(LEAD_KICKOFF(project, task, cap, (await $.fs.exists(handoffPath(project))) ? handoffPath(project) : null))}`
       : `cd ${shellQuote(cwd)} && CLAUDE_OFFICE_TITLE=${shellQuote(title)} CLAUDE_OFFICE_PROJECT=${shellQuote(project)} claude${task ? ' ' + shellQuote(task) : ''}`) + TAB_EXIT
-    const script = [
-      'tell application "iTerm2"',
-      '  if (count of windows) = 0 then',
-      '    set w to (create window with default profile)',
-      '  else',
-      '    set w to current window',
-      '    tell w to create tab with default profile',
-      '  end if',
-      `  tell current session of w to write text "${asQuote(tabEnv + command)}"`,
-      'end tell',
-    ].join('\n')
-    try {
-      const ran = await $.process.run(['osascript', '-e', script], { timeoutMs: 15000 })
-      if (ran.exitCode === 0) await mark('started', { startedAt: Date.now() })
-      else await mark('failed', { error: ran.stderr.trim().slice(0, 300) || `osascript exit ${ran.exitCode}` })
-    } catch (error) {
-      await mark('failed', { error: String(error).slice(0, 300) })
-    }
+    const failed = await openTab($, command, doc.data.kind === 'lead' ? `${project} 組長` : title || project || 'claude')
+    if (failed) await mark('failed', { error: failed })
+    else await mark('started', { startedAt: Date.now() })
   }
 }
 
@@ -1585,7 +1574,8 @@ const processAlive = async ($: EngineInterface, pid: number) => (await $.process
 // drop the desk, so 開除 works on a stuck or outdated session too.
 const EXIT_GRACE_MS = 15_000
 
-// Closes the iTerm2 tab (session) running on that tty, once its process is gone.
+// Closes the tab a session ran in, once its process is gone: its tmux pane (`tmux:%5`),
+// or the iTerm2 tab (session) running on that tty.
 const CLOSE_TAB_SCRIPT = `on run argv
   set wanted to item 1 of argv
   tell application "iTerm2"
@@ -1606,7 +1596,9 @@ async function closeTerminal($: EngineInterface, tty: string, pid: number | null
   try {
     // give the process up to 4 s to end, so iTerm does not ask about a running job
     if (pid) await $.process.run(['sh', '-c', `for i in 1 2 3 4 5 6 7 8; do kill -0 ${pid} 2>/dev/null || exit 0; sleep 0.5; done`], { timeoutMs: 10_000 })
-    const ran = await $.process.run(['osascript', '-e', CLOSE_TAB_SCRIPT, tty], { timeoutMs: 15_000 })
+    const ran = tty.startsWith('tmux:')
+      ? await $.process.run(['tmux', 'kill-pane', '-t', tty.slice(5)], { timeoutMs: 15_000 })
+      : await $.process.run(['osascript', '-e', CLOSE_TAB_SCRIPT, tty], { timeoutMs: 15_000 })
     $.ui.log(`office: close tab ${tty}: ${ran.stdout.trim() || ran.stderr.trim()}`, { to: 'debug' })
   } catch (error) {
     report($, `could not close the terminal tab ${tty}: ${String(error)}`)
@@ -1951,6 +1943,8 @@ export const register: Register = on => {
     officeDirSet = !!dirEnv && dirEnv !== `${home}/.claude/office`
     officeDir = officeDirSet ? dirEnv : `${home}/.claude/office`
     const pluginDirs = ((await $.env.get('CLAUDE_CODE_PLUGIN_DIRS')) ?? '').trim()
+    const termEnv = ((await $.env.get('CLAUDE_OFFICE_TERMINAL')) ?? '').trim()
+    terminal = termEnv === 'tmux' || termEnv === 'iterm' ? termEnv : (await $.env.get('TMUX')) ? 'tmux' : 'iterm'
     tabEnv = officeDirSet ? `export CLAUDE_OFFICE_DIR=${shellQuote(officeDir)} OFFICE_HOOK_DIR=${shellQuote(`${officeDir}/hook`)}${pluginDirs ? ` CLAUDE_CODE_PLUGIN_DIRS=${shellQuote(pluginDirs)}` : ''}; ` : ''
     loadStep = 'config'
     await loadConfig($)
