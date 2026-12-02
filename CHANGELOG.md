@@ -42,6 +42,8 @@ under **Unreleased**.
 
 ### Changed
 
+- A lead is told about its own conversation's size from 70% of its window
+  (was 30%).
 - When the page sends an answer straight to a member, the note the lead gets
   says it arrives within about half a minute, so the lead does not relay it
   again when the member has not got it yet.
@@ -101,6 +103,9 @@ under **Unreleased**.
 
 ### Fixed
 
+- Taipei 101 in the window looks like itself: its eight sections flare outward
+  going up instead of narrowing like a stack of lanterns, and it stands on a
+  tapered podium instead of a flat slab.
 - The report format keeps the to-do list from growing without end: standing rules
   stay out of it, a wait on something that may never happen is listed once, and
   what a session can do now it does before wrapping up.

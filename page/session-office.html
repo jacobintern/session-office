@@ -1161,17 +1161,18 @@
       }
       bx += bw + 4 + (i % 2) * 6; i += 1;
     }
-    // Taipei 101: podium, eight flared sections, crown and spire; lit up at night
+    // Taipei 101: a tapered podium, eight sections that flare outward going up (each
+    // narrow at its foot, wide at its rim), a small tower, crown and spire; lit up at night
     const H = h - 6, base = ground, col = mix('#5c9c99', '#1f3a44', dim), dark = mix('#3b6e6c', '#14252c', dim), light = mix('#9fd3cc', '#3f6d74', dim);
-    px(cx - 20, base - 8, 40, 8, dark);
-    const secH = Math.max(6, Math.floor((H - 40) / 8));
+    const podH = 14;
+    for (let r = 0; r < podH; r++) { const wdt = 13 + Math.floor(r * 6 / podH); px(cx - wdt, base - podH + r, wdt * 2, 1, r === 0 ? dark : col); }
+    const secH = Math.max(6, Math.floor((H - 50) / 8));
     for (let sIdx = 0; sIdx < 8; sIdx++) {
-      const top = base - 8 - (sIdx + 1) * secH;
-      for (let r = 0; r < secH; r++) { const wdt = 12 + Math.floor(r * 10 / secH); px(cx - wdt, top + r, wdt * 2, 1, r === 0 ? light : col); }
-      px(cx - 16, top + secH - 1, 32, 1, dark);
-      for (let wx = cx - 10; wx <= cx + 8; wx += 6) px(wx, top + Math.floor(secH / 2), 2, 2, mix('#dff5f0', '#ffe6a0', lit)); // lit windows per section
+      const top = base - podH - (sIdx + 1) * secH;
+      for (let r = 0; r < secH; r++) { const wdt = 16 - Math.floor(r * 6 / secH); px(cx - wdt, top + r, wdt * 2, 1, r === 0 ? dark : r === 1 ? light : col); }
+      for (let wx = cx - 9; wx <= cx + 7; wx += 6) px(wx, top + Math.floor(secH / 2), 2, 2, mix('#dff5f0', '#ffe6a0', lit)); // lit windows per section
     }
-    const crownTop = base - 8 - 8 * secH;
+    const crownTop = base - podH - 8 * secH;
     px(cx - 8, crownTop - 10, 16, 10, col); px(cx - 5, crownTop - 16, 10, 6, dark); px(cx - 1, crownTop - 34, 2, 18, light);
     px(cx - 2, crownTop - 35, 4, 2, lit > 0.5 && Math.floor(t) % 2 ? '#ff5a4a' : '#fff4c2');   // spire beacon blinks after dark
     // a plane crossing left to right, every ~40 s: a contrail by day, blinking lights at night

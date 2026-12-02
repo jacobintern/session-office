@@ -207,7 +207,7 @@ member limit (3 by default), and you get a **lead** session:
   and the to-dos only you can do at the computer.
 - The lead keeps its decisions and members' proven findings in the project's
   handoff file (`~/.claude/office/handoffs/<project>.md`). It is told when its
-  own conversation passes 30% of its window, and when a member's passes 60%, so
+  own conversation passes 70% of its window, and when a member's passes 60%, so
   the work moves to a fresh session before it gets slow and costly.
 - 收尾 (wrap up) in the overview asks the lead to take stock, hand off what is
   left, run a retrospective and dismiss the members.

@@ -1117,7 +1117,7 @@ async function syncBoards($: EngineInterface, desks: Desk[]) {
 // (the bridge's first round only marks what is already there, so a restart forwards nothing twice).
 // A conversation past these shares of its window is re-read every turn at that size: the lead is told when its own is,
 // and when a member's is. Each 10-point step up warns once (kept on disk, so a mod reload does not warn again).
-const LEAD_CTX_WARN = 30
+const LEAD_CTX_WARN = 70
 const MEMBER_CTX_WARN = 60
 const ctxWarnedPath = () => `${officeDir}/ctx-warned.json`
 async function ctxWarnStep($: EngineInterface, key: string, percent: number | null | undefined, warnAt: number): Promise<boolean> {
