@@ -1,0 +1,81 @@
+# Session Office in a container — design notes
+
+A way to run Session Office on Linux and Windows without porting it to each:
+the sessions and the bridge run in one Linux container, in tmux windows, and
+the person attaches to tmux from whatever terminal they use. The Mac edition
+(iTerm2 + launchd) stays as it is. Written 2026-12-02; a first version is in
+`install/container/`.
+
+## Why a container, not a port per platform
+
+What ties Session Office to macOS is the terminal: opening a tab for a new
+session, closing it on 開除, opening one for a model switch, all through
+AppleScript to iTerm2, plus launchd keeping the bridge running. A port per
+platform means a Windows Terminal version, a Linux version, and so on.
+
+In a container it is always Linux, and tmux does all of it:
+
+| part | Mac | container |
+|---|---|---|
+| open a new session from the page | iTerm2 tab (AppleScript) | `tmux new-window` |
+| 開除 closes the tab | close the iTerm2 session on that tty | `tmux kill-pane` |
+| switch model | a new iTerm2 tab resumes the session | a new tmux window resumes it |
+| which tab a session is in | its tty (`/dev/ttys012`) | its pane (`tmux:%5`) |
+| bridge kept running | launchd + `bridge-watchdog.sh` | the container's restart policy + a loop in its entrypoint |
+| settings hooks | `install.sh` | the entrypoint, the same `office-hook.sh` |
+
+The mod picks the terminal in `openTab` / `closeTerminal` / `ownTty`:
+`CLAUDE_OFFICE_TERMINAL` (`tmux` or `iterm`), otherwise tmux when the session
+runs inside tmux, iTerm2 otherwise. The container sets `tmux`.
+
+The page does not change: it is still the claude.ai artifact, and the bridge in
+the container writes to it like the one on a Mac.
+
+## Running it
+
+```sh
+install/container/run.sh <published page URL> <project folder>
+docker exec -it session-office tmux attach
+```
+
+The first attach shows the bridge's first start: pick a theme, log in, accept
+the bypass-permissions mode, trust `/work`. Then `Ctrl+b d` leaves it running.
+The login and desk cards live in the `session-office-home` volume, so later
+starts need none of that.
+
+## What a session can and cannot do in it
+
+The container is where the sessions work, so their tools must be there:
+
+- **Projects** are mounted at `/work`. On Windows, keep them in the WSL file
+  system; a mounted Windows drive is slow.
+- **Tools** (git is there; gh, dotnet, a database client…) go into the image,
+  and their logins in through mounts or environment variables. The macOS
+  keychain is not reachable.
+- **Docker inside** (tests that run `docker compose`) needs the host's Docker
+  socket mounted.
+- **Claude in Chrome** talks to the host's Chrome and does not reach in.
+- **Codex** is off in the container's config until its CLI and login are added.
+
+So it suits Linux and Windows users, and anyone who wants their sessions
+boxed in. A Mac user keeps the iTerm2 edition.
+
+## Open questions
+
+1. Does tmux's mouse mode make switching windows easy enough for someone who has never used tmux, or should the page show the key for each desk (`Ctrl+b 3`)?
+2. Which tools go into the base image, and which does each person add in their own image built `FROM` it?
+3. Can one image serve both Windows (Docker Desktop) and Linux hosts without changes to `run.sh`? A PowerShell `run.ps1` is likely needed.
+
+## Steps
+
+1. ✅ Terminal interface in the mod (`openTab`, `closeTerminal`, `ownTty`), Mac behavior unchanged.
+2. ✅ `install/container/`: Dockerfile, entrypoint (hooks, tmux, bridge watchdog), `run.sh`.
+3. ✅ Tested in a container on a Mac (2026-12-02, OrbStack): the bridge syncs desks to the page; a new session
+   from the page opens a tmux window named after it; 開除 closes it; a permission dialog answered on the page
+   (拒絕) reaches the hook. Found on the way and fixed: a bridge started before the first `/login` has no
+   artifact tools until it starts again (the entrypoint now restarts it once); tmux needs a UTF-8 locale for
+   Chinese names; auto-update cannot write inside the image, so it is off.
+4. Ask someone on Windows to run it.
+
+Note: an account whose organization turns on auto mode starts container sessions in it too, so most
+commands run without a permission dialog; `--permission-mode default` brings the dialogs back.
