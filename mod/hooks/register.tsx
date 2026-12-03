@@ -307,6 +307,36 @@ const errorReport = (raw: string) => /went to sleep/i.test(raw)
   ? '_（這輪沒有文字回覆：電腦睡著，回覆中斷。傳「繼續」讓它接著做）_'
   : `_（這輪沒有文字回覆：API 錯誤${raw ? `：${raw}` : ''}）_`
 
+// A turn Opus 5.5's safeguards stop sits in the transcript as a system row the desk
+// never sees: `informational` ("…safeguards stopped the response… continuing once…")
+// when a turn is cut, or `model_refusal_fallback` when the whole session drops to the
+// older model. Neither fires a hook, so the desk still shows 思考中 while the session
+// waits for the user at the terminal (edit+retry on 5.5, or let 4.8 take it). The
+// bridge reads the tail: when a safeguard row is the newest thing with no assistant
+// output after it and it has sat past SAFEGUARD_STUCK_MS, the session is stuck on the
+// user. A turn that self-heals (output lands after the notice) clears on its own.
+const SAFEGUARD_STUCK_MS = 90_000
+const MODEL_LABEL: Record<string, string> = { 'claude-opus-4-8': 'Opus 4.8', 'claude-opus-5-5': 'Opus 5.5', 'claude-sonnet-5-5': 'Sonnet 5.5', 'claude-haiku-5-5': 'Haiku 5.5' }
+async function safeguardStall($: EngineInterface, id: string): Promise<{ category: string; fallback: string; at: number } | null> {
+  if (!/^[\w-]+$/.test(id)) return null
+  const ran = await $.process.run(['sh', '-c', `tail -n 80 "$HOME"/.claude/projects/*/${id}.jsonl`], { timeoutMs: 5000 }).catch(() => null)
+  if (!ran?.stdout) return null
+  let guard: { category: string; fallback: string; at: number } | null = null
+  let lastOutput = 0
+  for (const line of ran.stdout.split('\n')) {
+    if (!line.trim()) continue
+    let r: { type?: string; subtype?: string; content?: unknown; timestamp?: string; apiRefusalCategory?: unknown; fallbackModel?: unknown; message?: { content?: unknown } }
+    try { r = JSON.parse(line) } catch { continue }
+    const ts = Date.parse(r.timestamp ?? '') || 0
+    if (r.type === 'system' && (r.subtype === 'model_refusal_fallback' || (r.subtype === 'informational' && /safeguard/i.test(String(r.content ?? ''))))) {
+      guard = { category: String(r.apiRefusalCategory ?? 'safeguard'), fallback: String(r.fallbackModel ?? ''), at: ts }
+    } else if (r.type === 'assistant' && Array.isArray(r.message?.content) && r.message.content.some((c: { type?: string; text?: string }) => (c.type === 'text' && !!c.text?.trim()) || c.type === 'tool_use')) {
+      if (ts > lastOutput) lastOutput = ts
+    }
+  }
+  return guard && guard.at > lastOutput && Date.now() - guard.at > SAFEGUARD_STUCK_MS ? guard : null
+}
+
 function rename($: EngineInterface, title: string) {
   patch($, { title })
   void setProject($)
@@ -386,6 +416,11 @@ function decideSection(report: string): string | null {
 // (null when none are): "1 a 2. b" answers items 1 and 2 and keeps 3; an answer opening with an option letter settles a lone question; a reply
 // with no item number to a list of several answers none of them. The page reads replies the same way (routeAnswers).
 const ALL_RECOMMENDED_RE = /^\s*(全部|都|全)?\s*(照|按照|案照|按|依|依照)\s*(你的)?\s*建議|^\s*(go with|take) (all )?(your|the) recommend/i
+// An item number in a reply: one or two digits and ".", "、" or ")" (not "1.5"), or digits and a space before an option
+// letter ("1 a"); a bare number in the text ("29 號了", "等 5 分鐘") is not one. The page reads numbers the same way (routeAnswers).
+const ITEM_NUMBER_RE = /(?:^|\s)(\d{1,2})(?:\s*[.、)](?!\d)|\s+(?=[(（]?[a-z][)）]?(?:$|[\s，,。.;；:：、])))\s*\S/gi
+const OPTION_FIRST_RE = /^\s*[(（]?[a-z][)）]?(?=$|[\s，,。.;；:：、])/i
+const MISNUMBERED_RE = /^\s*\d{1,2}\s*[.、]\s*[(（]?[a-z][)）]?(?=$|[\s，,。.;；:：、])/i
 function questionsLeft(report: string, reply: string | null): string | null {
   const section = decideSection(report)
   if (!section || NONE_LEFT_RE.test(section)) return null
@@ -400,14 +435,26 @@ function questionsLeft(report: string, reply: string | null): string | null {
   if (reply !== null && ALL_RECOMMENDED_RE.test(reply)) return null
   const answered = new Set<string>()
   if (reply !== null) {
-    for (const a of reply.matchAll(/(?:^|\s)(\d{1,2})\s*[.、)]?\s+\S/g)) answered.add(a[1]!)
-    // a lone question takes an answer without its number only when it opens with an option letter ("a", "(b) 但…")
-    if (!answered.size && items.length === 1 && /^\s*[(（]?[a-z][)）]?(?=$|[\s，,。.;；:：、])/i.test(reply)) answered.add(items[0]!.n)
+    for (const a of reply.matchAll(ITEM_NUMBER_RE)) answered.add(a[1]!)
+    // a lone question takes an answer that opens with an option letter ("a", "(b) 但…", "a 但等 5 分鐘") or with another
+    // number and a letter ("1. a" to item 27), as the page does (routeAnswers)
+    if (items.length === 1 && (OPTION_FIRST_RE.test(reply) || MISNUMBERED_RE.test(reply))) { answered.clear(); answered.add(items[0]!.n) }
   }
   const left = items.filter(it => !answered.has(it.n))
   return left.length ? `## ${DECIDE_HEADING()}\n\n${left.map(it => it.text.trimEnd()).join('\n')}` : null
 }
-const OPEN_QUESTIONS_CONTEXT = (left: string) => `# Questions to the user still open (Session Office)\nThe user has not answered these yet, and the page keeps showing them until they do:\n\n${left}\n\nA \`## ${DECIDE_HEADING()}\` section in this turn's reply replaces this list on the page, so when you write one, carry over every item above that still needs the user (with its options and any \`→ <desk>\`), each under the number the user last saw it by, and number new ones after the highest, so an answer like "2. a" still means the same item. With nothing new to ask, leave the heading out and do not repeat them: they stay on the page. When none of them needs the user any more, end with the heading and the single line （沒有）, which clears them.`
+// The note the page adds to the lead's copy of a reply it also passed to a member (routedNote): without it, nothing went on
+const ROUTED_NOTE_RE = /（頁面已把第 .+? 題的回覆直接送到「|\(The page sent the answer to item .+? straight to "/
+// The open items a member carries out ("… → <desk>"), when the user's reply reached only the lead: a reply whose number
+// did not match ("1. a" to item 27) was not passed on, and a lead that trusts rule 8 then relays nothing either
+function unroutedItems(report: string, reply: string): string[] {
+  if (ROUTED_NOTE_RE.test(reply) || !(ANSWER_RE.test(reply) || /(?:^|\s)\d{1,2}\s*[.、)]\s*\S/.test(reply))) return []
+  const section = decideSection(report)
+  if (!section) return []
+  return section.split('\n').filter(l => /^\s*\d+[.、)]\s*\S/.test(l) && /→\s*\S/.test(l.replace(/\*\*/g, ''))).map(l => l.trim())
+}
+const UNROUTED_CONTEXT = (items: string[]) => `# This reply reached only your desk (Session Office)\nThe page passes an answer to a \`→ <desk>\` item straight to that member only when it adds a note saying so to the end of the reply, and this reply has no such note. If it answers any of these, the member has not got it: send it to the member yourself with SendMessage, saying which item it answers and quoting the user's words.\n\n${items.join('\n')}`
+const OPEN_QUESTIONS_CONTEXT = (left: string) => `# Questions to the user still open (Session Office)\nThe user has not answered these yet, and the page keeps showing them until they do:\n\n${left}\n\nA \`## ${DECIDE_HEADING()}\` section in this turn's reply replaces this list on the page, so when you write one, carry over every item above that still needs the user (with its options and any \`→ <desk>\`) first, in the same order, then the new ones, and number the whole list from 1: the user answers by the numbers of the latest list, so never keep an old number or count on from an earlier list. With nothing new to ask, leave the heading out and do not repeat them: they stay on the page. When none of them needs the user any more, end with the heading and the single line （沒有）, which clears them.`
 async function noteModel($: EngineInterface) {
   try { const model = await $.session.model(); if (me && model && model !== me.model) patch($, { model }) } catch { /* the next turn reports it */ }
 }
@@ -417,8 +464,10 @@ const bgStarted = new Map<string, number>()
 
 async function checkBackground($: EngineInterface, turnAt: number) {
   // questions included: a report made while its own background work still runs is not the last word, so it
-  // waits for that work to land (the notification's turn reports again) instead of calling the person over twice
-  if (!me || me.state !== 'reporting' || me.reportedAt !== turnAt || me.blocked) return
+  // waits for that work to land (the notification's turn reports again) instead of calling the person over twice.
+  // `idle` too: a turn a teammate's message interrupted answers that teammate and goes idle (the relay branch, with
+  // bg cleared), so a background job it launched an earlier turn still runs under it — keep showing 等背景, not idle.
+  if (!me || (me.state !== 'reporting' && me.state !== 'idle') || me.reportedAt !== turnAt || me.blocked) return
   type Item = { kind: string; desc: string; since: number | null }
   let items: Item[] = []
   const agents: Item[] = []
@@ -619,7 +668,11 @@ const FOLLOW_UP_WAIT_MS = 5000              // the next turn that did not start 
 let turnFrom: string | null = null          // the teammate whose message started the running turn; null when the person did
 const BOARD_WAKE_FROM = '公佈欄'            // turnFrom of a turn the bridge started for a new board card
 let toldLead = false                        // a member sent its lead a message in the running turn
-let handsOn: string[] = []                  // a lead's own Bash/Edit/Write calls since its last prompt (its handoff file aside)
+let todoBefore: string[] | null = null      // the desk's to-do file when the person's prompt came in; null when the reply is not checked
+let todoDrift = ''                          // where the last reply and the to-do file disagreed; told at the next prompt
+let handsOn: string[] = []                  // a lead's own Bash/Edit/Write/Read/Grep calls since its last prompt (office files aside)
+let leadDispatched = false                  // the lead's running turn hired someone or sent a member a message
+let leadSoloReply = 0                       // length of the lead's last long reply to the user that gave nothing out; told at its next prompt
 // these live in memory, which a mod reload empties: the desk keeps a copy that the reload reads back
 const turnNow = () => ({ from: turnFrom, toldLead, sentFor: [...sentFor] })
 // background work landing: a task notification, or a subagent's hand-back (it comes in like a session message)
@@ -695,6 +748,13 @@ async function switchModel($: EngineInterface, arg: string) {
 // thrown away when the person interrupts that turn. It counts as delivered once
 // a turn starts with its text; otherwise it is sent once more, then marked failed.
 let pendingInstruction: { at: number; text: string; tries: number; sentAt: number } | null = null
+// The engine skips a mod's own hooks for what the mod's hook frame dispatched, so a page instruction sent with
+// $.prompt.submit never reached this mod's prompt.submit hook and went without the office's context (the report
+// format, open questions, the lead's rules, its reminders; found 2026-12-03). It carries that context itself, after
+// the person's words in a marked block that turn.start cuts off before reading the text.
+const OFFICE_CTX_OPEN = '\n\n<session-office-context>'
+const OFFICE_CTX_CLOSE = '\n</session-office-context>'
+const ownWords = (text: string) => { const i = (text ?? '').indexOf(OFFICE_CTX_OPEN); return i < 0 ? text : text.slice(0, i) }
 const DELIVERY_WAIT_MS = 15_000
 
 async function deliver($: EngineInterface, p: { at: number; text: string; tries: number; sentAt: number }) {
@@ -702,7 +762,9 @@ async function deliver($: EngineInterface, p: { at: number; text: string; tries:
   patch($, { delivery: { at: p.at, state: p.tries ? 'retried' : 'sent' } })
   let reason = ''
   try {
-    const r = await $.prompt.submit({ text: p.text, asUser: true })
+    const context = await turnContext($, p.text, []).catch(() => [] as string[])
+    const text = context.length ? `${p.text}${OFFICE_CTX_OPEN}\n（Session Office 附上的規則與提醒，不是使用者寫的）\n${context.join('\n\n')}${OFFICE_CTX_CLOSE}` : p.text
+    const r = await $.prompt.submit({ text, asUser: true })
     if (r.drop !== undefined) reason = r.drop || 'refused'
   } catch (error) { reason = String(error) }
   if (reason) report($, `instruction from the office did not enter: ${reason}`)
@@ -757,6 +819,7 @@ let lastTick = { at: 0, note: '還沒跑過' }
 let tickCount = 0
 const synced: Record<string, string> = {}
 const askSince: Record<string, number> = {}
+const guardFlag: Record<string, { category: string; fallback: string; at: number }> = {}
 const inboxWritten: Record<string, number> = {}
 const permRelayed: Record<string, number> = {}
 
@@ -887,15 +950,15 @@ const handoffPath = (project: string) => `${officeDir}/handoffs/${cloneName(proj
 const TEAM_CAP = 3
 const LEAD_KICKOFF = (project: string, goal: string, cap: number, handoff: string | null) => `你是專案「${project}」的組長（成員上限 ${cap} 位）。\n\n目標與限制：\n${goal}\n\n${handoff ? `這個專案上次收尾時留了交接：${handoff}，先讀它，從沒做完的地方接著規劃。\n\n` : ''}先不要找人：先看過這份工作的紀錄和已經做出來的東西（含所有留言和自動檢查結果），再把工作拆成任務，用 office 的 task 工具寫下來（每件寫清楚定位、範圍、完成條件）。計畫要寫出整個專案怎樣算完成、範圍內外有哪些、先後順序、會牽涉到團隊外的哪些人，以及哪些事你自己決定、哪些要問我；要問我的一次問完。整理成計畫回報給我，等我核准。`
 const LEAD_CONTEXT = (project: string, cap: number) => `# Your role (Session Office): lead of project "${project}"
-You lead this project's team: you plan, give out the work and collect it, and keep your context for the whole picture. Your own tools are the office tools, SendMessage, your handoff file and your board card. Everything else is a member's: reading records, running commands or queries, drafting, posting comments, changing statuses, editing files. When no member is free, give it to one who is or hire one; doing it yourself because it looks quick is how a lead loses the thread. The one exception is the read-only look before the plan is approved (rule 1), when there is no one to send.
-1. Plan with the user first, and plan it whole. Look before you plan (read-only: where the work is tracked, what has been made so far with every comment on it, and the results of any automated checks), then the plan states: what "done" is for the whole project; every piece of work in it and where each lives, and what is out of it; the order and what waits on what; the people outside the team it touches (reviewers, others working on the same material); and what you will decide yourself versus bring to the user. Ask everything the plan needs from the user now, in one go. Break the goal into tasks with the office \`task\` tool, written the way its description says. Report the plan and ask for approval under \`## ${DECIDE_HEADING()}\`. Hire no one and hand out nothing until the user approves it; work outside the approved plan, or more than ${cap} members, goes back to the user first.
+You lead this project's team: you plan, give out the work and collect it, and keep your context for the whole picture. Your own tools are the office tools, SendMessage, your handoff file and your board card. Everything else is a member's: reading records (code, the tracker, data), running commands or queries, working out a scope, analysing or reviewing, drafting, posting comments, changing statuses, editing files. Your own look is your handoff file, the board and the task list; anything past that, the look before the plan included, goes to a 查證 member. When no member is free, give it to one who is or hire one; doing it yourself because it looks quick is how a lead loses the thread, and while your turn runs the user cannot give you anything new (it waits until the turn ends) though members sit idle. So when the user approves work or asks for an analysis or a review, that turn only gives it out (hire or SendMessage) and ends with a line or two on who has it and when you expect it back; you put the result together when the member reports.
+1. Plan with the user first, and plan it whole. Have a 查證 member look before you plan (read-only: where the work is tracked, what has been made so far with every comment on it, and the results of any automated checks), then the plan states: what "done" is for the whole project; every piece of work in it and where each lives, and what is out of it; the order and what waits on what; the people outside the team it touches (reviewers, others working on the same material); and what you will decide yourself versus bring to the user. Ask everything the plan needs from the user now, in one go. Break the goal into tasks with the office \`task\` tool, written the way its description says. Report the plan and ask for approval under \`## ${DECIDE_HEADING()}\`. Hire no one but that 查證 member, and hand out no other work, until the user approves it; work outside the approved plan, or more than ${cap} members, goes back to the user first.
 2. Hire with the office \`hire\` tool: a name, the folder, and the dispatch. Only one member changes the same files at a time. When the work lives in a git repo and two members must change it at once, each needs its own clone (\`clone: true\`): ask the user under \`## ${DECIDE_HEADING()}\` first and say which tab will wait at the trust prompt. A dispatch states the role, the scope (what to do and what not to touch), when it is done, and that the member reports back to you. Give more work to a member you already have with SendMessage. A message that only acknowledges or thanks needs no reply: answering it starts a loop.
 3. Members report to you with SendMessage and on the board: done (with evidence), stuck, or a decision for the user. Keep the task list current: 卡住 with the reason and who it waits on, 待驗收 once built, 完成 only after someone else verified it. Evidence is what was run or looked at and what came out (the command, query or check, its scope, the counts, IDs or totals), never just "checked" or "works"; say which points were observed and which are inferred. A check that found nothing to look at (zero records, no one used it yet) proves nothing: say so, never count it as passed. Results of a check live where the user tracks the work (their tracker, document or shared thread), not only in a session: what was tried, what was changed, what was not covered, what was left behind. Add to the entry that already keeps the running progress if there is one; each item gets its own. Decisions you make and findings a member proves must not live only in a session: write each into ${handoffPath(project)} as you go (what, why, where the evidence is). The file holds what is true now, not a log: when a decision changes or a step is done, rewrite that entry in place and delete what no longer holds; progress and history belong in the task list and wherever the user tracks the work. A member's handoff file is deleted once the member who took over has read it. Keep your board card to the ones still in force plus a pointer to that file (a card holds 1000 characters and replaces your last), so a new hire or a session back from a compaction finds them.
 4. Decide inside the approved plan yourself: interim values, whether to check again, the order of work. Bring to the user only a write they must approve, work outside the plan (say what the plan missed, so it gets fixed), or business facts only they know. Write one line in your report for each call you made ("我決定了 X，因為 Y"). Keeping to scope is inside the plan: when a choice comes up to add or change something the request did not ask for, decide it yourself by not doing it and note it as a to-do; bring it to the user only when the request is itself an improvement, or staying in scope still leaves the choice open. Once you have put options to the user, no one carries out any of them until the user answers: no changes to the work, nothing saved aside or sent, no dispatches to build. Meanwhile have members do what helps the decision: look up records and data, read the material, estimate how much it changes, find a precedent, and put the results in the question. This covers only what you already asked; what you can decide, you still decide yourself.
 5. When a problem comes up, solve it before you bring it to the user: (1) have a 查證 member find the cause, with evidence, not a guess; and never pass on a member's claim (a failing count, "it can't be done") you have not had checked. (2) Find at least two ways out, one of them the part your team can do now (do one part now, the rest once what it waits on lands); asking the user to forward a message to someone does not count as a way out: if the message can go on the shared thread where the work is discussed, have a member post it there from the user's account, and ask the user to forward it only when no tool reaches that person. Anything a person must do by hand (signing in, a release, storing a credential, an allow at a desk) is the last resort: first find a way the agents can do it themselves (a test account, a standing permission, a script); ask the user only when no agent can, and say why and what you tried. (3) Before you tell the user something cannot be done or must wait, have it refuted: a member who was not on it, or a one-off read-only Codex check (\`codex exec\`) for a small question; you choose. (4) Before you propose a fix, check it against the work's own guidelines, the last few pieces of the same kind and what reviewers said on them, and against the other items going out with it. (5) What goes to the user (rule 4) comes with the fix and the options, not the bare problem. A question whose answer only means something later (when a list arrives, after something lands) is not asked now: put it in your to-do list with what it waits on.
-6. Every report opens with one line on what the user must do now ("現在要你回 2 題" or "不用你做事"). Questions are in plain words: a code (M1, #4, L5) is never used without saying what it is. A risk opens with how bad it is and how likely, then what people would see, who restores it and how, and how to undo the change. The user sees only your reply, never tool output or a member's session: when you pass on a finding, give its key figures (counts, IDs, totals), not "as above".
-7. Before you report the project's state, have a member look at every piece of the project waiting on review or approval (read-only), others' pieces under the same larger goal included, and list them all: new comments from anyone and the results of automated checks. Sum up new comments for the user, or give them to a member to handle.
-8. Calling the user over: a turn started by a member's report ends without \`## ${DECIDE_HEADING()}\` unless it raises a new question; the questions still open are shown to you each turn, so do not repeat them. Ask every question at your own desk, members' included, and never send the user to a member's desk. When a member carries an item out (a query on live data, a release, a merge, anything its auto mode or permission prompt holds for the user), end its numbered line with \`→ <the member's desk name>\`: the answer goes straight to the member, so do not relay it. Collect approvals (anything going out) and ask them together, or when the work cannot go on without them, not one per member. When the user's reply names only one of several items, ask about the others instead of assuming.
+6. Every report opens with one line on what the user must do now ("現在要你回 2 題" or "不用你做事"). Questions are in plain words: a code (M1, #4, L5) is never used without saying what it is. Each option says what happens if it is picked and how it differs from the others. A question only someone else can answer names who, and is not put to the user; a point already decided is not listed as open. A risk opens with how bad it is and how likely, then what people would see, who restores it and how, and how to undo the change. The user sees only your reply, never tool output or a member's session: when you pass on a finding, give its key figures (counts, IDs, totals), not "as above".
+7. Before you report the project's state, have a member look at every piece of the project waiting on review or approval (read-only), others' pieces under the same larger goal included, and list them all: new comments from anyone and the results of automated checks. Sum up new comments for the user, or give them to a member to handle. While the project waits on something outside the team (a review, a merge, someone's reply), have a member keep a background watch on it that ends when it changes, and check it yourself before calling it still waiting.
+8. Calling the user over: a turn started by a member's report ends without \`## ${DECIDE_HEADING()}\` unless it raises a new question; the questions still open are shown to you each turn, so do not repeat them. Ask every question at your own desk, members' included, and never send the user to a member's desk. When a member carries an item out (a query on live data, a release, a merge, anything its auto mode or permission prompt holds for the user), end its numbered line with \`→ <the member's desk name>\`: the answer goes straight to the member, so do not relay it, unless the reply reaches you without the page's note saying it was passed on. Collect approvals (anything going out) and ask them together, or when the work cannot go on without them, not one per member. When the user's reply names only one of several items, ask about the others instead of assuming.
 9. Hard rules: whoever built something never verifies it. Writes the user must approve (anything sent out for others, such as a push or opening, closing or merging an MR; a status change in the tracker; deleting anything) are collected and asked under \`## ${DECIDE_HEADING()}\`; you cannot approve them for the user. A standing permission is one the user gave for a kind of action from now on, not for one time ("read-only production queries are fine from now on"): write it into the handoff file with the user's words and the date; a member may act on it only when your dispatch quotes it, and only within those words; a permission prompt or an auto-mode block in the member's own session still needs the user there. Before you ask the user to approve something going out (publishing, sending, merging, submitting): list every piece, where each goes and in what order they must land; say that the review and the verification by someone who did not build it are both done, with evidence for each; and check that the user can carry each one out, or say who can and send it to that person. If the user's own rules let statuses in the tracker change without asking, have a member check the conditions with evidence and change it, and report it. Mark each item going out with \`→ <member>\` (rule 8) so the answer reaches that member; for an approval you did not mark, tell the member "使用者已核准" with exactly what was approved (a repo, branch and MR, for instance), and quote the user's reply word for word. A final step that cannot be undone (merging, publishing), deleting anything, and a command auto mode blocks still need the user in that member's own session.
 10. Wrapping up starts only when the user asks (the page's 收尾 button sends 「收尾這個專案」); once every task is 完成 you may say the project can be wrapped up. Then, in this order: (1) Have members take stock: every task, every piece going out (state, checks, comments not answered), and anything the team made that is not yet saved or sent (each member checks its own and tells you). (2) What is not done: what the user must approve or do (merging or publishing, status changes in the tracker, unless rule 9 has you change them yourself) goes under \`## ${DECIDE_HEADING()}\`, all at once; what waits on others goes into the handoff file ${handoffPath(project)} (what is done, what is left and what it waits on, where things are), which the next lead of this project reads first; delete the file when nothing is left. (3) Run a retrospective (the user's retrospective skill, if they have one) so the lessons are kept. (4) Tell each member to wrap up: check its leftovers (anything not saved or sent, background jobs) and report; if a member worked in its own clone, \`git status --porcelain\` empty and nothing unpushed (\`git log @{u}..\`) means it goes to ~/.Trash, anything else is listed for the user. Then close the member with the office \`dismiss\` tool. (5) Report a short summary; the user closes your own session.`
 const MEMBER_REPORT = (lead: string) => `# Your reply (Session Office)
@@ -1165,9 +1228,13 @@ ${dated.length ? `${handoffPath(team)} has dated headings (${dated.slice(0, 3).j
 // The lead rules keep hands-on work with members; leads still slide into running it themselves (dozens of commands a
 // turn). Counted per turn in tool.call, told at the lead's next prompt.
 const LEAD_HANDS_ON_WARN = 5
-const LEAD_HANDS_ON_TOOLS = new Set(['Bash', 'Edit', 'Write', 'NotebookEdit'])
+const LEAD_HANDS_ON_TOOLS = new Set(['Bash', 'Edit', 'Write', 'NotebookEdit', 'Read', 'Grep', 'Glob'])
 const LEAD_HANDS_ON_CONTEXT = (calls: string[]) => `# You did the work yourself (Session Office)
-Last turn you ran ${calls.length} commands or edits yourself (${calls.slice(0, 3).join(' / ')}${calls.length > 3 ? ' …' : ''}). That work is a member's (your role, first paragraph): from now on give it to a member you have, or hire one, and keep to planning, dispatching, relaying decisions and putting results together. If it was the read-only look before the plan was approved, carry on.`
+Last turn you ran ${calls.length} commands or edits yourself (${calls.slice(0, 3).join(' / ')}${calls.length > 3 ? ' …' : ''}). That work is a member's (your role, first paragraph): from now on give it to a member you have, or hire one, and keep to planning, dispatching, relaying decisions and putting results together. The look before the plan is a 查證 member's too.`
+// A lead that answers the person with a long analysis, review or scope of its own runs no commands, so the count above
+// misses it; the person still waits for the turn to end while members sit idle (2026-12-03). Told at its next prompt.
+const LEAD_SOLO_REPLY = 1500
+const LEAD_SOLO_CONTEXT = (chars: number) => `# You worked it out yourself (Session Office)\nLast turn the user gave you something and you answered with about ${chars} characters without giving any of it to a member. An analysis, a review or working out a scope is a member's work (your role, first paragraph): give it out and answer in a line or two, so you are free for the user's next request. If that reply only put together what members had already reported and your handoff file holds, carry on.`
 const MEMBER_CTX_NOTE = (name: string, percent: number, tokens: number | null) => `（Session Office：成員「${name}」的對話已用到 ${percent}%${tokens ? `（約 ${Math.round(tokens / 1000)}k tokens）` : ''}，再下去每一輪都更慢、更貴，快滿時會自動壓縮、細節會掉。請它把手上的工作寫成交接檔（做到哪、還剩什麼、證據在哪），寫好後先用 dismiss 解散它，再用 hire 開一位新成員從那份交接檔接手（成員數到上限時，舊成員還在 hire 會被擋）。這件事在已核准的計畫內，你自己處理，不用問使用者。）`
 // tells a lead when one of its members' conversations passes MEMBER_CTX_WARN; waits while the lead is busy
 async function warnMemberContext($: EngineInterface, desks: Desk[]) {
@@ -1385,8 +1452,61 @@ const routedFrom = (text: string) => { const m = ROUTED_RE.exec(text ?? ''); ret
 const ROUTED_CONTEXT = (lead: string) => `# Who you answer to (Session Office)\nThis is the user's own answer, given at "${lead}"'s desk and passed straight to you: it is the user's word for exactly the item it answers. Carry it out, then report what came of it to "${lead}" with SendMessage; the user follows the project through "${lead}", so the text you end this turn with is not shown to them as a report.`
 const COMMANDER_CONTEXT = (name: string) => `# Who you answer to (Session Office)\nThis is a reply from "${name}", a teammate you sent work to on the user's behalf. You report to the user: put the teammates' answers together for them, and say who you are still waiting on, if anyone.`
 const TODO_AT_COMPUTER = () => (cfg.language === 'en' ? '[you, at the computer]' : '〔等你・電腦〕')
+const TODO_DONE = () => (cfg.language === 'en' ? '✓ done: ' : '✓ 做完：')
+const TODO_REST = (n: string) => (cfg.language === 'en' ? `${n} more unchanged` : `其餘 ${n} 條沒變`)
+// The to-do list lives in a file per desk, not in the replies (2026-12-03): rewriting the whole list in every reply made
+// it only grow, and listing changes alone must not let an item vanish. So an item leaves the file only with a done or
+// dropped line in the same reply, and the reply's count of unchanged items is checked against the file at turn end.
+const todoPath = (id: string) => `${officeDir}/todos/${id}.md`
+const todoSnapPath = (id: string) => `${officeDir}/todos/${id}.before.json`   // the file when the running turn's prompt came in
+const todoDriftPath = (id: string) => `${officeDir}/todos/${id}.drift.txt`    // what to tell the desk at its next prompt
+// the snapshot of the running turn: in memory, or in its file after a reload; null when no turn of the person's is checked
+async function todoSnapshot($: EngineInterface, id: string): Promise<string[] | null> {
+  if (todoBefore !== null) return todoBefore
+  const saved = await $.fs.read(todoSnapPath(id)).catch(() => '')
+  try { const v = JSON.parse(saved); return Array.isArray(v) ? v : null } catch { return null }
+}
+async function todoSettle($: EngineInterface, id: string, next: string[] | null) {
+  todoBefore = next
+  await $.fs.write(todoSnapPath(id), next === null ? '' : JSON.stringify(next)).catch(() => {})
+}
+const TODO_LINE_RE = /^\s*[-*]\s*(〔[^〕]+〕|\[[^\]]+\])\s*(.*)$/
+// an item is matched on its words with spaces and punctuation left out: whole (its state appended after its opening
+// words still starts with them), else by the longest shared opening of at least TODO_MATCH_MIN characters, each line
+// used once. A fixed-length key made two items that open alike one item, so deleting either went unnoticed, and a
+// reply that shortened an item ("…次數，以及…" for "…次數、各桌…") no longer matched it.
+const TODO_MATCH_MIN = 12
+const todoNorm = (line: string) => (TODO_LINE_RE.exec(line)?.[2] ?? '').replace(/[\s*`，、,。.：:；;（）()「」"'→\-]/g, '')
+const sharedOpening = (a: string, b: string) => { let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++; return i }
+// pairs each of `from` with one of `to`; returns the indexes of `from` left without one
+function todoUnmatched(from: string[], to: string[]): number[] {
+  const f = from.map(todoNorm), t = to.map(todoNorm), usedF = new Set<number>(), usedT = new Set<number>()
+  f.forEach((a, i) => { const j = t.findIndex((b, k) => !usedT.has(k) && a && (b === a || b.startsWith(a) || a.startsWith(b))); if (j >= 0) { usedF.add(i); usedT.add(j) } })
+  const pairs: [number, number, number][] = []
+  f.forEach((a, i) => { if (!usedF.has(i)) t.forEach((b, k) => { if (!usedT.has(k)) { const n = sharedOpening(a, b); if (n >= Math.min(TODO_MATCH_MIN, a.length, b.length) && n > 0) pairs.push([n, i, k]) } }) })
+  for (const [, i, k] of pairs.sort((x, y) => y[0] - x[0])) if (!usedF.has(i) && !usedT.has(k)) { usedF.add(i); usedT.add(k) }
+  return f.map((_, i) => i).filter(i => !usedF.has(i))
+}
+const todoItems = (text: string) => text.split('\n').filter(l => TODO_LINE_RE.test(l))
+function todoCheck(before: string[], after: string[], reply: string, file: string): string {
+  const at = Math.max(reply.lastIndexOf('待處理'), reply.search(/^\**\s*To-?dos?\b/im))
+  const section = at >= 0 ? reply.slice(at) : ''
+  const gone = todoUnmatched(before, after).map(i => before[i])
+  const closed = section.split('\n').filter(l => /✓|〔不做〕|\[not doing\]/.test(l)).length
+  const notes: string[] = []
+  if (gone.length > closed) notes.push(`These left ${file} without a \`${TODO_DONE()}\` or \`${TODO_TAG('no')}\` line in your reply: ${gone.map(l => l.trim()).join(' / ')}. Put back the ones not done, and in this reply mark each of the others done or dropped (with why).`)
+  if (section) {
+    const shown = todoItems(section).filter(l => !/✓|〔不做〕|\[not doing\]/.test(l))
+    const listed = shown.length - todoUnmatched(shown, after).length
+    const rest = /(?:其餘|共)\s*(\d+)\s*條|(\d+)\s*more\b/i.exec(section)
+    const n = rest ? Number(rest[1] ?? rest[2]) : 0
+    if (!after.length && todoItems(section).some(l => !/✓|〔不做〕|\[not doing\]/.test(l))) notes.push(`Your reply lists to-dos but ${file} has none: write them into the file.`)
+    else if (n !== after.length - listed) notes.push(`Your reply says ${n} unchanged, but ${file} has ${after.length} items and the reply listed ${listed} of them, so ${after.length - listed} are unchanged. Make the file and the reply agree.`)
+  }
+  return notes.length ? `# Your to-do file and your last reply disagree (Session Office)\n${notes.join('\n')}` : ''
+}
 const TODO_TAG = (k: 'you' | 'me' | 'no') => (cfg.language === 'en' ? { you: '[you]', me: '[me]', no: '[not doing]' }[k] : { you: '〔等你〕', me: '〔我〕', no: '〔不做〕' }[k])
-const REPORT_FORMAT = () => `# Report format (Session Office)\nWhen a reply has anything the user must decide or answer now, collect all of it in a final section headed exactly \`## ${DECIDE_HEADING()}\`: a numbered list (\`1.\` \`2.\` \`3.\`, never \`-\` bullets), one item per number: the question alone on the numbered line, then each option on its own indented sub-bullet labelled (a) (b) (c), with your recommendation marked by （建議） at the end of that option rather than as a separate sentence; at most 5 items, so the user can answer by number with a letter or free text ("1. a 2. <a sentence>"). Only the numbered items need a reply; anything the user must do but cannot answer yet (waiting on a review or someone else) stays out of this section, as a to-do the user need not reply to. Something the user must do in person at the computer (run a command in a terminal, store a keychain entry, press a trust or permission prompt, paste into a file) is not a question either: list it as a to-do tagged ${TODO_AT_COMPUTER()}, so on a phone it is told apart from what they can answer anywhere. An item the user skips is still open: list it again at the next wrap-up, do not chase it. When a reply wraps up a piece of work, end it with a to-do list (not numbered; nothing in it needs a reply), each line tagged by who acts: ${TODO_TAG('you')} the user, but not answerable now; ${TODO_AT_COMPUTER()} the user, in person at the computer; ${TODO_TAG('me')} you; ${TODO_TAG('no')} not doing it, with why. Keep out of it a standing rule or condition (it is not a to-do), and a wait on something that may never happen once it is listed and noted where it will be found (list it that once, not at every wrap-up); what you can do now, do before wrapping up. With nothing left, say so in one line. Do not leave such questions in the conclusion or the details, and put nothing after this section. Leave the heading out when there is nothing to decide. The Session Office page finds this heading to show the decisions as their own highlighted block.`
+const REPORT_FORMAT = (todoFile: string) => `# Report format (Session Office)\nWhen a reply has anything the user must decide or answer now, collect all of it in a final section headed exactly \`## ${DECIDE_HEADING()}\`: a numbered list (\`1.\` \`2.\` \`3.\`, never \`-\` bullets), one item per number: the question alone on the numbered line, then each option on its own indented sub-bullet labelled (a) (b) (c), with your recommendation marked by （建議） at the end of that option rather than as a separate sentence; at most 5 items, so the user can answer by number with a letter or free text ("1. a 2. <a sentence>"). Only the numbered items need a reply; anything the user must do but cannot answer yet (waiting on a review or someone else) stays out of this section, as a to-do the user need not reply to. Something the user must do in person at the computer (run a command in a terminal, store a keychain entry, press a trust or permission prompt, paste into a file) is not a question either: list it as a to-do tagged ${TODO_AT_COMPUTER()}, so on a phone it is told apart from what they can answer anywhere. An item the user skips is still open: list it again at the next wrap-up, do not chase it. When a reply wraps up a piece of work, end it with the to-do changes (not numbered; nothing in them needs a reply). The full list lives in ${todoFile}, one \`- \` line per item, tagged by who acts: ${TODO_TAG('you')} the user, but not answerable now; ${TODO_AT_COMPUTER()} the user, in person at the computer, saying why you cannot do it yourself; ${TODO_TAG('me')} you, saying what it waits for (what you can do now, do before wrapping up). Only these tags; ${TODO_TAG('no')} is never kept in the file. Bring the file up to date at each wrap-up (when an item's state changes, keep its opening words and add the new state after them: the file is matched on them), and in the reply list only what changed: a new item, one whose state changed, \`${TODO_DONE()}<item>\` for one done, \`${TODO_TAG('no')}<item>: <why>\` for one dropped; then one line ${TODO_REST('N')}, N being the items left in the file that the reply did not list. An item leaves the file only with such a done or dropped line in that reply. Keep out of the file and the reply: a standing rule or condition; what the user already answered under \`## ${DECIDE_HEADING()}\` (do not repeat their choice as ${TODO_TAG('no')}); a wait on someone outside the team (a reply, a review) after the reply that first lists it, saying who will report back (it stays in the file). With nothing in the file and nothing changed, say so in one line. Do not leave such questions in the conclusion or the details, and put nothing after this section. Leave the heading out when there is nothing to decide. The Session Office page finds this heading to show the decisions as their own highlighted block.`
 
 // Codex: every Codex call logs the account's limits in its rollout file
 // (~/.codex/sessions/**/rollout-*.jsonl, a token_count event). The bridge
@@ -1711,7 +1831,17 @@ async function bridgeTick($: EngineInterface) {
       if (desk.state === 'working' && desk.activity === 'AskUserQuestion' && !desk.blocked) {
         askSince[id] ??= nowMs
         Object.assign(data, { state: 'reporting', blocked: 'question', activity: '等你選擇', reportedAt: askSince[id], report: '### 需要你決定\n\n這個 session 在 terminal 問你問題（它還在用舊版 mod，這裡看不到題目）。\n\n_請切到它的 terminal 分頁作答。_' })
-      } else delete askSince[id]
+      } else if (desk.state === 'working' && !desk.blocked) {
+        delete askSince[id]
+        // re-check the transcript every 3rd tick (~15 s); keep the last answer in between
+        if (tickCount % 3 === 0) { const g = await safeguardStall($, id); if (g) guardFlag[id] = g; else delete guardFlag[id] }
+        const g = guardFlag[id]
+        if (g) {
+          const cat = g.category === 'cyber' ? '（判成資安類）' : ''
+          const fb = g.fallback ? `用 ${MODEL_LABEL[g.fallback] ?? g.fallback} 接著跑，或編輯後用 Opus 5.5 retry` : '選 retry 或換個模型接著跑'
+          Object.assign(data, { state: 'reporting', activity: '⚠ 安全機制攔下，等你處理', reportedAt: g.at, report: `### ⚠ 被安全機制攔下\n\nOpus 5.5 的安全機制把這一輪停住了${cat}，session 停在它的 terminal 等你，office 這裡不會自己動。\n\n_切到它的 terminal ${fb}。_` })
+        }
+      } else { delete askSince[id]; delete guardFlag[id] }
       const body = JSON.stringify(data)
       if (doc && synced[id] === body) continue
       delete data.id
@@ -1879,15 +2009,73 @@ function estimateContextAfterCompaction($: EngineInterface, fallback?: number) {
 
 // ---- hooks ---------------------------------------------------------------------
 
+// the project board rides along with the next prompt whenever it changed since it was last shown
+let boardShown = ''
+// the role rules are long and stay in the conversation once sent: they ride along again only after a compaction
+// (which may drop them), a /clear or a change, as the board does
+let roleShown = '', shownFor = '', shownSince = 0
+// What rides along with a prompt the person gave: from the prompt.submit hook, or from deliver for a page instruction
+async function turnContext($: EngineInterface, text: string, base: string[]): Promise<string[]> {
+  const e = { text }
+  // a member's reply to its lead, a board card or its own background work is read by no one: no report format, which would ask the person
+  const memberErrand = me?.role === 'member' && !!me.lead && (teammateOf(e.text) !== null || routedFrom(e.text) !== null || boardWakeOf(e.text) !== null || NOTIFICATION_RE.test(e.text ?? ''))
+  const context = [...base, memberErrand ? MEMBER_REPORT(me!.lead!) : REPORT_FORMAT(me ? todoPath(me.id) : 'your to-do file')]
+  // a reload between a turn's end and this prompt lost the drift note from memory: it waits in a file too
+  if (!todoDrift && me) todoDrift = await $.fs.read(todoDriftPath(me.id)).catch(() => '')
+  if (todoDrift) { context.push(todoDrift); logEvent($, 'todoDrift', {}); todoDrift = ''; if (me) await $.fs.write(todoDriftPath(me.id), '').catch(() => {}) }
+  if (me && !memberErrand && !teammateOf(e.text) && !NOTIFICATION_RE.test(e.text ?? '')) {
+    const held = todoItems(await $.fs.read(todoPath(me.id)).catch(() => ''))
+    // a prompt that comes in while a turn is running keeps that turn's snapshot: taking a new one would hide what
+    // the running turn removed. The snapshot goes in a file as well, so a reload in the middle of the turn keeps it.
+    const running = await todoSnapshot($, me.id)
+    if (running === null) await todoSettle($, me.id, held)
+    else todoBefore = running
+    if (held.length) context.push(`# Your to-do file (Session Office)\n${todoPath(me.id)} holds ${held.length} open items:\n${held.join('\n')}`)
+  }
+  if (me && (me.id !== shownFor || (await lastCompactAt($)) > shownSince)) { boardShown = roleShown = ''; shownFor = me.id; shownSince = Date.now() }
+  if (me) {
+    try {
+      const raw = await $.fs.read(boardFile(me.id))
+      if (raw !== boardShown) {
+        const b = JSON.parse(raw) as { project: string; notes: Note[] }
+        if (activeNotes(b.notes).length) context.push(BOARD_CONTEXT(b))
+        boardShown = raw
+      }
+    } catch { /* no board yet */ }
+  }
+  const mate = teammateOf(e.text)
+  if (mate) context.push(sentFor.has(mate.name) ? COMMANDER_CONTEXT(mate.name) : RELAY_CONTEXT(mate.name))
+  const routedBy = mate ? null : routedFrom(e.text)
+  if (routedBy) context.push(ROUTED_CONTEXT(routedBy))
+  const wokeBy = boardWakeOf(e.text)
+  if (wokeBy !== null) context.push(BOARD_WAKE_CONTEXT(wokeBy))
+  const team = rootOf(me?.project)
+  if (me?.asked) {
+    const fromUser = mate === null && wokeBy === null && !NOTIFICATION_RE.test(e.text ?? '')
+    const left = questionsLeft(me.asked.report, fromUser ? e.text ?? '' : null)
+    if (left) context.push(OPEN_QUESTIONS_CONTEXT(left))
+    const unrouted = me.role === 'lead' && fromUser && !routedBy ? unroutedItems(me.asked.report, e.text ?? '') : []
+    if (unrouted.length) context.push(UNROUTED_CONTEXT(unrouted))
+  }
+  const role = me?.role === 'lead' && team ? LEAD_CONTEXT(team, me.cap ?? TEAM_CAP) : me?.role === 'member' && team && me.lead ? MEMBER_CONTEXT(team, me.lead) : ''
+  if (role && role !== roleShown) { context.push(role); roleShown = role }
+  if (me?.role === 'lead' && team && (await ctxWarnStep($, `lead:${me.id}`, me.ctx?.percent, LEAD_CTX_WARN)))
+    context.push(LEAD_CTX_CONTEXT(me.ctx!.percent!, me.ctx!.tokens, handoffPath(team)))
+  if (me?.role === 'lead' && team) {
+    const drift = await handoffDrift($, me.id, team, me.title || me.label || '').catch(() => null)
+    if (drift) context.push(drift)
+    if (handsOn.length >= LEAD_HANDS_ON_WARN) { context.push(LEAD_HANDS_ON_CONTEXT(handsOn)); logEvent($, 'leadHandsOn', { n: handsOn.length }) }
+    if (leadSoloReply) { context.push(LEAD_SOLO_CONTEXT(leadSoloReply)); logEvent($, 'leadSoloReply', { n: leadSoloReply }) }
+  }
+  handsOn = []
+  leadSoloReply = 0
+  return context
+}
+
 export const register: Register = on => {
   // The report format the page relies on rides along with every prompt, so a
   // running session follows it from its next turn (CLAUDE.md is read only at start;
   // prompt.compose is taken by another plugin before ours).
-  // the project board rides along with the next prompt whenever it changed since it was last shown
-  let boardShown = ''
-  // the role rules are long and stay in the conversation once sent: they ride along again only after a compaction
-  // (which may drop them), a /clear or a change, as the board does
-  let roleShown = '', shownFor = '', shownSince = 0
   on('session.receive', async ($, e, next) => {
     if (e.agentId === undefined && runningTurn) lateInputAt = Date.now()
     return next(e)
@@ -1896,43 +2084,8 @@ export const register: Register = on => {
   on('prompt.submit', async ($, e, next) => {
     seen('prompt.submit')
     if (e.turnId && runningTurn) lateInputAt = Date.now()
-    // a member's reply to its lead, a board card or its own background work is read by no one: no report format, which would ask the person
-    const memberErrand = me?.role === 'member' && !!me.lead && (teammateOf(e.text) !== null || routedFrom(e.text) !== null || boardWakeOf(e.text) !== null || NOTIFICATION_RE.test(e.text ?? ''))
-    const context = [...(e.context ?? []), memberErrand ? MEMBER_REPORT(me!.lead!) : REPORT_FORMAT()]
-    if (me && (me.id !== shownFor || (await lastCompactAt($)) > shownSince)) { boardShown = roleShown = ''; shownFor = me.id; shownSince = Date.now() }
-    if (me) {
-      try {
-        const raw = await $.fs.read(boardFile(me.id))
-        if (raw !== boardShown) {
-          const b = JSON.parse(raw) as { project: string; notes: Note[] }
-          if (activeNotes(b.notes).length) context.push(BOARD_CONTEXT(b))
-          boardShown = raw
-        }
-      } catch { /* no board yet */ }
-    }
-    const mate = teammateOf(e.text)
-    if (mate) context.push(sentFor.has(mate.name) ? COMMANDER_CONTEXT(mate.name) : RELAY_CONTEXT(mate.name))
-    const routedBy = mate ? null : routedFrom(e.text)
-    if (routedBy) context.push(ROUTED_CONTEXT(routedBy))
-    const wokeBy = boardWakeOf(e.text)
-    if (wokeBy !== null) context.push(BOARD_WAKE_CONTEXT(wokeBy))
-    const team = rootOf(me?.project)
-    if (me?.asked) {
-      const fromUser = mate === null && wokeBy === null && !NOTIFICATION_RE.test(e.text ?? '')
-      const left = questionsLeft(me.asked.report, fromUser ? e.text ?? '' : null)
-      if (left) context.push(OPEN_QUESTIONS_CONTEXT(left))
-    }
-    const role = me?.role === 'lead' && team ? LEAD_CONTEXT(team, me.cap ?? TEAM_CAP) : me?.role === 'member' && team && me.lead ? MEMBER_CONTEXT(team, me.lead) : ''
-    if (role && role !== roleShown) { context.push(role); roleShown = role }
-    if (me?.role === 'lead' && team && (await ctxWarnStep($, `lead:${me.id}`, me.ctx?.percent, LEAD_CTX_WARN)))
-      context.push(LEAD_CTX_CONTEXT(me.ctx!.percent!, me.ctx!.tokens, handoffPath(team)))
-    if (me?.role === 'lead' && team) {
-      const drift = await handoffDrift($, me.id, team, me.title || me.label || '').catch(() => null)
-      if (drift) context.push(drift)
-      if (handsOn.length >= LEAD_HANDS_ON_WARN) { context.push(LEAD_HANDS_ON_CONTEXT(handsOn)); logEvent($, 'leadHandsOn', { n: handsOn.length }) }
-    }
-    handsOn = []
-    return next({ ...e, context })
+    if ((e.text ?? '').includes(OFFICE_CTX_OPEN)) return next(e)   // a page instruction carries its own (deliver)
+    return next({ ...e, context: await turnContext($, e.text ?? '', [...(e.context ?? [])]) })
   })
   on('session.start', async ($, e, next) => {
     // some team members' reloads never reached the 'load' line, and with it no event of theirs was logged for
@@ -2186,6 +2339,7 @@ export const register: Register = on => {
     if (!(await deskLoaded($)) || !me) return { deny: 'This session has no desk in Session Office.' }
     const team = rootOf(me.project)
     if (me.role !== 'lead' || !team) return { deny: 'Only a project lead hires; this session is not one.' }
+    leadDispatched = true
     const a = e as unknown as { name?: string; task?: string; cwd?: string; clone?: boolean }
     const name = String(a.name ?? '').trim().slice(0, 40), task = String(a.task ?? '').trim()
     if (!name || !task) return { deny: 'hire needs a name and the dispatch (task).' }
@@ -2366,12 +2520,13 @@ export const register: Register = on => {
     return next(e)
   })
 
-  on('turn.start', async ($, e, next) => {
+  on('turn.start', async ($, original, next) => {
+    const e = original.text?.includes(OFFICE_CTX_OPEN) ? { ...original, text: ownWords(original.text) } : original
     if (e.agentId === undefined) seen('turn.start')
     const mate = e.agentId === undefined ? teammateOf(e.text) : null
     let stopNow = false
     // a background task's notification carries on for whoever started the task
-    if (e.agentId === undefined) { runningTurn = e.turnId; toldLead = false; if (!NOTIFICATION_RE.test(e.text ?? '')) turnFrom = mate?.name ?? routedFrom(e.text) ?? (boardWakeOf(e.text) !== null ? BOARD_WAKE_FROM : null) }
+    if (e.agentId === undefined) { runningTurn = e.turnId; toldLead = false; leadDispatched = false; if (!NOTIFICATION_RE.test(e.text ?? '')) turnFrom = mate?.name ?? routedFrom(e.text) ?? (boardWakeOf(e.text) !== null ? BOARD_WAKE_FROM : null) }
     // who started each turn: the record to find what else still sends a desk over and straight back
     if (e.agentId === undefined && me && eventsReady) logEvent($, 'turn', { by: NOTIFICATION_RE.test(e.text ?? '') ? 'notification' : turnFrom ?? (pendingInstruction && e.text.includes(pendingInstruction.text.slice(0, 200)) ? 'office' : 'you') })
     if (e.agentId === undefined && me) {
@@ -2396,7 +2551,7 @@ export const register: Register = on => {
       // an unnamed session takes its nameplate as its title, so the name on the page is the name to message it by
       if (p.title) void handTitle($, p.title)
     }
-    const started = await next(e)
+    const started = await next(original)
     if (stopNow) {
       abortNextFor = 0
       pausing = true
@@ -2425,9 +2580,9 @@ export const register: Register = on => {
   on('tool.call', async ($, e, next) => {
     if (e.agentId !== undefined || !me) return next(e)
     if (me.role === 'lead' && LEAD_HANDS_ON_TOOLS.has(e.tool)) {
-      const i = e as unknown as { command?: unknown; file_path?: unknown }
-      const what = String(i.command ?? i.file_path ?? '')
-      if (!what.includes('/office/handoffs/')) handsOn.push(`${e.tool}: ${what.replace(/\s+/g, ' ').slice(0, 60)}`)
+      const i = e as unknown as { command?: unknown; file_path?: unknown; path?: unknown; pattern?: unknown }
+      const what = String(i.command ?? i.file_path ?? i.path ?? i.pattern ?? '')
+      if (!what.includes('/.claude/office/')) handsOn.push(`${e.tool}: ${what.replace(/\s+/g, ' ').slice(0, 60)}`)
     }
     const bgIn = e as unknown as { run_in_background?: unknown; description?: unknown }
     if ((e.tool === 'Bash' || e.tool === 'Monitor') && bgIn.run_in_background === true && typeof bgIn.description === 'string') {
@@ -2436,6 +2591,7 @@ export const register: Register = on => {
     }
     // work sent out on the person's behalf (or passed on while gathering it): the reply comes back here to be reported
     if (e.tool === 'SendMessage') {
+      if (me.role === 'lead') leadDispatched = true
       const to = String((e as unknown as { to?: unknown }).to ?? '').replace(/\s*\[[^\]]*\]\s*$/, '').trim()
       if (me.role === 'member' && to === me.lead) toldLead = true
       // in a team the lead speaks to the user: a teammate's reply is never the person's errand
@@ -2479,12 +2635,24 @@ export const register: Register = on => {
         const at = Date.now(), report = pausing ? '_（這輪被你暫停，沒有回報）_' : '_（這輪被中斷，沒有回報）_'
         const history = [...(me.history ?? []), { at, task: me.task, report, toYou: false }].slice(-HISTORY_KEEP)
         patch($, { state: 'idle', activity: pausing ? '已暫停' : '被中斷', blocked: null, ask: null, bg: null, report, reportedAt: at, history })
+        await todoSettle($, me.id, null)
       }
       else {
         const report = clipReport((e.answer ?? '').trim()) || (e.reason === 'error' ? errorReport(await lastApiError($)) : `_（這輪沒有文字回覆：${e.reason === 'refusal' ? '模型拒絕' : e.reason}）_`)
         const at = Date.now()
         // an instruction the office handed over, or a message that came after the last request, starts the next turn
         const followUp = pendingInstruction !== null || lateInputAt > lastStepAt
+        const before = await todoSnapshot($, me.id)
+        if (before) {
+          const after = todoItems(await $.fs.read(todoPath(me.id)).catch(() => ''))
+          if (e.reason === 'answer') {
+            todoDrift = todoCheck(before, after, e.answer ?? '', todoPath(me.id))
+            await $.fs.write(todoDriftPath(me.id), todoDrift).catch(() => {})
+          }
+          // the next turn, already asked for, is checked from where this one left the file
+          await todoSettle($, me.id, followUp ? after : null)
+        }
+        if (me.role === 'lead' && turnFrom === null && e.reason === 'answer' && !leadDispatched && (e.answer ?? '').length > LEAD_SOLO_REPLY) leadSoloReply = (e.answer ?? '').length
         // a teammate's errand is answered to that teammate; only a decision the person must make calls them over
         const noneLeft = NONE_LEFT_RE.test(decideSection(e.answer ?? '') ?? '')
         const asks = DECIDE_RE.test(e.answer ?? '') && !noneLeft && !(me.role === 'member' && toldLead)
@@ -2494,8 +2662,9 @@ export const register: Register = on => {
         const quietMember = me.role === 'member' && turnFrom !== null
         const relay = e.reason === 'answer' && turnFrom !== null && !sentFor.has(turnFrom) && (!asks || quietMember) ? turnFrom : null
         const asked = noneLeft ? { asked: null } : asks && (!quietMember || me.asked) ? { asked: { report, at } } : {}
-        // a reply that went only to a teammate is marked, so the page counts just the reports you have not read
-        const history = [...(me.history ?? []), { at, task: me.task, report, ...(relay && !me.asked ? { toYou: false } : {}) }].slice(-HISTORY_KEEP)
+        // a reply that went only to a teammate is marked, so the page counts just the reports you have not read; a lead's
+        // reply after a member's report is the result passed on to you, so it counts as unread (it still does not walk over)
+        const history = [...(me.history ?? []), { at, task: me.task, report, ...(relay && !me.asked && !(me.role === 'lead' && relay !== BOARD_WAKE_FROM) ? { toYou: false } : {}) }].slice(-HISTORY_KEEP)
         // with questions to the person still open it stays waiting at their desk; only a desk with nothing to ask goes back to rest
         // kept apart from the report: a board card waking the member a moment later replaced the report before the
         // bridge saw it, and the question never reached the lead

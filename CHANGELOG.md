@@ -7,15 +7,43 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-03
+
 ### Added
 
-- A lead that ran five or more commands or edits itself in one turn (its handoff
-  file aside) is told at its next prompt to give that work to a member
-  (`leadHandsOn` in the events log).
+- The to-do list at the end of a reply lists only what changed. The full list
+  lives in `~/.claude/office/todos/<desk>.md`, which the desk keeps and is shown
+  each prompt; an item leaves it only with a `✓ 做完：` or `〔不做〕` line in
+  the same reply, and the reply ends with 「其餘 N 條沒變」. At turn end the mod
+  checks both against the file and tells the desk at its next prompt when an
+  item went without a line or N does not add up (`todoDrift` in the events
+  log). Waits on someone outside are listed once, with who will report back;
+  answers you already gave are not repeated as 〔不做〕. Items are matched on
+  their words with spaces and punctuation left out, one line to one item, so two
+  items that open alike stay two, and a reply that shortens an item still
+  counts it. The file as the turn found it is kept on disk too: a reload in the
+  middle of a turn, or a second prompt sent before it ends, no longer lets an
+  item go unnoticed. `install/test-todo.mjs` checks the matching.
+- A session whose turn Opus 5.5's safeguards stopped (the model halts and waits
+  for you at the terminal to retry or let the older model take over) no longer
+  shows 思考中 on the page: the bridge reads the transcript and, once the
+  session has sat on that notice past 90 seconds with no output, marks the desk
+  ⚠ 安全機制攔下，等你處理 and says what to do. It clears on its own once the
+  session carries on.
+- A lead that ran five or more commands, edits or file reads itself in one turn
+  (office files aside) is told at its next prompt to give that work to a member
+  (`leadHandsOn` in the events log). A lead that answered you with a long reply
+  (over 1500 characters) without hiring or messaging anyone is told the same
+  (`leadSoloReply`): an analysis, a review or a scope it works out alone runs
+  no commands, yet you still wait for its turn to end while members sit idle.
 - The lead rules name the lead's own tools (the office tools, messages, its
   handoff file and board card) and give everything else to members; the rules
   that had the lead look things up, post replies, change statuses and take
-  stock itself now have a member do it.
+  stock itself now have a member do it. Working out a scope, analysing and
+  reviewing are a member's too, and so is the look before the plan (a 查證
+  member, the one hire allowed before you approve). When you approve work or
+  ask for an analysis, the lead's turn only gives it out and answers in a line
+  or two, so it is free for your next request.
 - `docs/windows-edition.md`: design notes for running Session Office on
   Windows (not built): what ties it to macOS today, a terminal interface to put
   in front of iTerm2, and the order to build it in.
@@ -103,6 +131,38 @@ under **Unreleased**.
 
 ### Fixed
 
+- A page instruction now carries the office's context (the report format, the
+  open questions, the lead's rules and reminders, the to-do file) in a marked
+  block after your words. The engine skips a mod's own hooks for a prompt the
+  mod submitted, so page instructions never reached the office's
+  `prompt.submit` hook and went without any of it; only prompts typed in the
+  terminal and teammates' messages had it.
+- A session waiting on a background job (a poller, a subagent) that a
+  teammate's message interrupts no longer drops to idle: it answered the
+  teammate and the desk lost its 等背景 label while the job kept running
+  underneath, so the page looked as if it had stalled. The after-turn
+  background check now also runs when such a turn ends at the teammate's desk,
+  so the desk stays 等背景 until the job lands and wakes it.
+- What a lead tells you after a member reports (the figures it found, what
+  was done) counts as a report you have not read, instead of being filed as a
+  reply to the member that you never see; the lead still does not walk over
+  unless it asks you something.
+- Lead rules: each option says what happens if it is picked and how it
+  differs from the others; a question only someone else can answer names who
+  and is not put to you; a decided point is not listed as open. While the
+  project waits on a review, a merge or someone's reply, a member keeps a
+  background watch on it, and the lead checks before calling it still waiting.
+- A number inside your answer is no longer taken for a question number:
+  "29. b … 現在都到 29 號了" answers item 29 with all of it, instead of
+  passing "號了，…" to the member as the answer. A number needs ".", "、" or
+  ")" after it, or a space and an option letter ("1 a"). With one question
+  left, "1. a" answers it whatever its number.
+- A lead's questions start again from 1 in every new decisions list, instead
+  of counting on from earlier lists (one team had reached 29).
+- An answer to a question a member carries out ("→ <desk>") no longer gets
+  lost when the page cannot pass it on (say the reply's item number does not
+  match): the lead is told the member has not got it and relays it itself,
+  instead of trusting that the page sent it.
 - Taipei 101 in the window looks like itself: its eight sections flare outward
   going up instead of narrowing like a stack of lanterns, and it stands on a
   tapered podium instead of a flat slab.
@@ -309,6 +369,7 @@ The first tagged release.
   - A Jira feed.
   - A kaiju outside the window.
 
-[Unreleased]: https://github.com/jacobintern/session-office/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/jacobintern/session-office/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/jacobintern/session-office/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/jacobintern/session-office/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/jacobintern/session-office/releases/tag/v0.2.0

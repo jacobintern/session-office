@@ -10,7 +10,7 @@ repository's mod/ reloads too. About five minutes, a few cents of the desk's usa
 
 Exit status: the number of failed checks.
 """
-import argparse, json, os, sys, time, glob
+import argparse, json, os, re, sys, time, glob
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
@@ -85,14 +85,16 @@ def reload_mod():
 d = turn('回歸測試 S0：不用工具。之前問我的題目都不用處理了，回一句話，結尾寫「## 要你決定」和一行「（沒有）」。')
 check('S0 （沒有） clears what an earlier run left open', not d.get('asked'), json.dumps(d.get('asked'), ensure_ascii=False)[:80])
 
-# S1: two questions, answer one by number: the task line stays, the other keeps its number
+# S1: two questions, answer one by number: the task line stays, the other stays open (renumbered from 1 when the reply
+# writes a new list, under its old number when the open list is the one the mod kept)
 d = turn('回歸測試 S1：不用工具。回一句話，最後用「## 要你決定」列兩題：1. 顏色？(a) 紅（建議）(b) 藍；2. 形狀？(a) 圓（建議）(b) 方。')
 task1 = d['task']
 check('S1 questions open after the report', d.get('asked') and '2.' in d['asked']['report'])
 d = turn('1. a')
 check('S1 an answer keeps the task line', d['task'] == task1, d['task'][:40])
 left = (d.get('asked') or {}).get('report', '')
-check('S1 the open item keeps its number 2', '2.' in left and '形狀' in left, left.replace('\n', ' ')[:80])
+section = left.split('要你決定', 1)[-1]
+check('S1 the other item stays open', '形狀' in section and '顏色' not in section and re.search(r'^\s*[12][.、]\s*形狀', section, re.M), left.replace('\n', ' ')[:80])
 
 # S2: 按照建議 settles everything
 d = turn('按照建議')
