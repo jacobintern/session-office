@@ -3320,4 +3320,19 @@
     reconnectTimer = setTimeout(() => { reconnectTimer = null; subscribeAll(); }, Math.min(30000, 2000 * 2 ** Math.min(linkTries - 1, 4)));
   }
 })();
+// Every text box grows with what you type, up to 40% of the window, and scrolls past that. A value the page sets
+// itself (cleared after sending, a draft brought back) fits too; a box not on screen yet fits when it gets focus.
+(() => {
+  const fit = el => {
+    if (!(el instanceof HTMLTextAreaElement)) return;
+    if (!el.offsetParent) { el.style.height = ''; return; }
+    el.style.height = 'auto';
+    const full = el.scrollHeight + el.offsetHeight - el.clientHeight;
+    el.style.height = Math.min(full, Math.max(120, innerHeight * 0.4)) + 'px';
+  };
+  document.addEventListener('input', e => fit(e.target));
+  document.addEventListener('focusin', e => fit(e.target));
+  const v = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
+  Object.defineProperty(HTMLTextAreaElement.prototype, 'value', { ...v, set(x) { v.set.call(this, x); fit(this); } });
+})();
 </script>

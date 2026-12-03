@@ -964,7 +964,7 @@ You lead this project's team: you plan, give out the work and collect it, and ke
 const MEMBER_REPORT = (lead: string) => `# Your reply (Session Office)
 The user does not read this reply: they follow the project through ${lead}. Anything for the user (a question, an approval, something going out to allow) goes to ${lead} with SendMessage, with its options; never write a \`## ${DECIDE_HEADING()}\` section here. A short plain reply is enough.`
 const MEMBER_CONTEXT = (project: string, lead: string) => `# Your role (Session Office): member of project "${project}", led by "${lead}"
-Your work comes from "${lead}" as a dispatch: a role (實作 build, 驗收 verify someone else's work, 查證 look up) and a scope. Stay in the scope; ask ${lead} before touching anything outside it. Keep your task current with the office \`task\` tool (進行中; 卡住 with the reason and who you wait on; 待驗收 once built). When you are done, stuck, or need a decision, tell ${lead} with SendMessage and post a short card on the board; ${lead} speaks to the user. Never write a \`## ${DECIDE_HEADING()}\` section yourself: put the question, with its options, in your message to ${lead}. If only the user can answer it in your own session (an "allow" for a command auto mode blocked), say so in that message and wait. A message from ${lead} that says the user approved sending something out (a push, opening an MR), quoting the user's reply, is the user's approval for exactly what it names (a repo, branch and MR, for instance); merging and deleting are not covered. When ${lead} relays that the user decided something (what to do, how, where), it is decided: carry it out and do not ask it again; approvals for writes follow the rule above. Never verify work you built yourself. A message from ${lead} that only acknowledges needs no reply: answering it starts a loop.`
+Your work comes from "${lead}" as a dispatch: a role (實作 build, 驗收 verify someone else's work, 查證 look up) and a scope. Stay in the scope; ask ${lead} before touching anything outside it. On a 查證 dispatch, start with one read-only \`codex exec\` on the question (Codex looks at it with fresh eyes, from another model), then check what it says against the sources yourself; your report says what Codex found and what you confirmed or overturned. Keep your task current with the office \`task\` tool (進行中; 卡住 with the reason and who you wait on; 待驗收 once built). When you are done, stuck, or need a decision, tell ${lead} with SendMessage and post a short card on the board; ${lead} speaks to the user. Never write a \`## ${DECIDE_HEADING()}\` section yourself: put the question, with its options, in your message to ${lead}. If only the user can answer it in your own session (an "allow" for a command auto mode blocked), say so in that message and wait. A message from ${lead} that says the user approved sending something out (a push, opening an MR), quoting the user's reply, is the user's approval for exactly what it names (a repo, branch and MR, for instance); merging and deleting are not covered. When ${lead} relays that the user decided something (what to do, how, where), it is decided: carry it out and do not ask it again; approvals for writes follow the rule above. Never verify work you built yourself. A message from ${lead} that only acknowledges needs no reply: answering it starts a loop.`
 // Claude Code asks once per folder (a git repo counts from its root) whether to trust it; ~/.claude.json keeps the answers
 async function trustedFolders($: EngineInterface): Promise<Record<string, boolean>> {
   try {
@@ -1451,6 +1451,31 @@ const ROUTED_RE = /^(?:我在「(.+?)」那桌回覆了要你執行的這題|I a
 const routedFrom = (text: string) => { const m = ROUTED_RE.exec(text ?? ''); return m ? (m[1] ?? m[2] ?? null) : null }
 const ROUTED_CONTEXT = (lead: string) => `# Who you answer to (Session Office)\nThis is the user's own answer, given at "${lead}"'s desk and passed straight to you: it is the user's word for exactly the item it answers. Carry it out, then report what came of it to "${lead}" with SendMessage; the user follows the project through "${lead}", so the text you end this turn with is not shown to them as a report.`
 const COMMANDER_CONTEXT = (name: string) => `# Who you answer to (Session Office)\nThis is a reply from "${name}", a teammate you sent work to on the user's behalf. You report to the user: put the teammates' answers together for them, and say who you are still waiting on, if anyone.`
+// A lead's member reporting back: the lead speaks to the user, so the reply is the report to them (never RELAY_CONTEXT's
+// "answer the teammate"), with what is still out read from the task list, so reports coming in one by one add up
+const LEAD_REPORT_CONTEXT = (name: string, out: string) => `# Who you answer to (Session Office)\nThis is a report from "${name}", a member of your team. You speak to the user: your reply is what they read. Open with what ${name} reported (its key figures), then the state of the work still out, from the list below: who has reported and what, and who you are still waiting on and for what. Answer ${name} only if the report asks you something.${out ? `\n\n${out}` : ''}`
+const reportedSince = new Map<string, number>()   // members who reported to this lead since the user last spoke to it
+async function teamMember($: EngineInterface, me: Desk, name: string, items: Task[]): Promise<boolean> {
+  if (items.some(t => t.owner === name)) return true
+  try {
+    for (const f of (await $.process.run(['ls', deskDir()], { timeoutMs: 5000 })).stdout.split('\n').filter(f => f.endsWith('.json'))) {
+      const d = JSON.parse(await $.fs.read(`${deskDir()}/${f}`)) as Partial<Desk>
+      if (d.role === 'member' && (d.title === name || d.label === name) && (d.lead === me.title || d.lead === me.label)) return true
+    }
+  } catch { /* no desks */ }
+  return false
+}
+function workOut(items: Task[], from: string): string {
+  const open = items.filter(t => t.owner && t.status !== '完成')
+  const owners = [...new Set([...open.map(t => t.owner as string), ...reportedSince.keys()])]
+  if (!owners.length) return ''
+  const lines = owners.map(o => {
+    const mine = open.filter(t => t.owner === o).map(t => `#${t.no} [${t.status}] ${t.title}${t.status === '卡住' ? ` (stuck: ${t.reason ?? '?'}, waiting on ${t.waiting ?? '?'})` : ''}`)
+    const note = o === from ? ' — this report' : reportedSince.has(o) ? ' — reported earlier, since the user last spoke to you' : mine.some(t => /進行中|卡住|待派/.test(t)) ? ' — still waiting' : ''
+    return `- ${o}${note}: ${mine.join('; ') || 'no open task'}`
+  })
+  return `# Work out (Session Office): open tasks by member, from the task list\n${lines.join('\n')}`
+}
 const TODO_AT_COMPUTER = () => (cfg.language === 'en' ? '[you, at the computer]' : '〔等你・電腦〕')
 const TODO_DONE = () => (cfg.language === 'en' ? '✓ done: ' : '✓ 做完：')
 const TODO_REST = (n: string) => (cfg.language === 'en' ? `${n} more unchanged` : `其餘 ${n} 條沒變`)
@@ -1491,7 +1516,7 @@ const todoItems = (text: string) => text.split('\n').filter(l => TODO_LINE_RE.te
 function todoCheck(before: string[], after: string[], reply: string, file: string): string {
   const at = Math.max(reply.lastIndexOf('待處理'), reply.search(/^\**\s*To-?dos?\b/im))
   const section = at >= 0 ? reply.slice(at) : ''
-  const gone = todoUnmatched(before, after).map(i => before[i])
+  const gone = todoUnmatched(before, after).map(i => before[i] ?? "")
   const closed = section.split('\n').filter(l => /✓|〔不做〕|\[not doing\]/.test(l)).length
   const notes: string[] = []
   if (gone.length > closed) notes.push(`These left ${file} without a \`${TODO_DONE()}\` or \`${TODO_TAG('no')}\` line in your reply: ${gone.map(l => l.trim()).join(' / ')}. Put back the ones not done, and in this reply mark each of the others done or dropped (with why).`)
@@ -2044,7 +2069,17 @@ async function turnContext($: EngineInterface, text: string, base: string[]): Pr
     } catch { /* no board yet */ }
   }
   const mate = teammateOf(e.text)
-  if (mate) context.push(sentFor.has(mate.name) ? COMMANDER_CONTEXT(mate.name) : RELAY_CONTEXT(mate.name))
+  let leadReport = false
+  if (mate && me?.role === 'lead') {
+    let items: Task[] = []
+    try { items = (JSON.parse(await $.fs.read(taskFile(me.id))) as { items?: Task[] }).items ?? [] } catch { /* not synced yet */ }
+    if (await teamMember($, me, mate.name, items)) {
+      leadReport = true
+      reportedSince.set(mate.name, Date.now())
+      context.push(LEAD_REPORT_CONTEXT(mate.name, workOut(items, mate.name)))
+    }
+  } else if (me?.role === 'lead' && !NOTIFICATION_RE.test(text ?? '') && boardWakeOf(text) === null) reportedSince.clear()
+  if (mate && !leadReport) context.push(sentFor.has(mate.name) ? COMMANDER_CONTEXT(mate.name) : RELAY_CONTEXT(mate.name))
   const routedBy = mate ? null : routedFrom(e.text)
   if (routedBy) context.push(ROUTED_CONTEXT(routedBy))
   const wokeBy = boardWakeOf(e.text)

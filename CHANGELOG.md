@@ -7,6 +7,21 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+### Changed
+
+- Text boxes on the page grow with what you type, up to 40% of the
+  window, then scroll; they shrink back once sent.
+- A member sent to look something up (查證) starts with one read-only
+  `codex exec` on the question, then checks what Codex says against the
+  sources itself, and reports both: what Codex found and what it confirmed
+  or overturned.
+- A lead that hears from one of its members now answers the user, not the
+  member: the turn tells it to open with what the member reported, then the
+  work still out, from the task list (each member's open tasks, who has
+  reported since the user last spoke, who it is still waiting on), so
+  reports arriving one by one add up. Before, a member's message gave the
+  lead the "answer the teammate" instructions meant for peers.
+
 ## [0.4.0] - 2026-12-03
 
 ### Added
