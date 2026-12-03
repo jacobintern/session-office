@@ -7,6 +7,25 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+### Added
+
+- A lead now hears when a member has gone quiet: busy, or waiting on a
+  background job, with no report, card or task change for 10 minutes (and
+  again at 60). The bridge drops a note in the lead's inbox once its own
+  turn is over, saying how long and which background job it waits on, so
+  a member stuck on a command no longer goes unnoticed until the user asks
+  (`memberQuiet` in the events log).
+- The project overview on the page shows the plan as a checklist (every
+  task, ticked once 完成, with its state and owner) and, when the office
+  caught any desk of the project against its rules in the last 7 days, a
+  "⚠ off-plan" count with what was caught: a lead doing the work itself or
+  answering at length without dispatching, a to-do list out of step, a
+  member gone quiet, a builder trying to verify its own work. The bridge
+  sums these from the events log into a `deviations` document per project.
+- When the member that built a task marks it 完成 itself, its lead is told
+  (once it is free) to have another member verify it and to set the task
+  back to 待驗收 until then (`selfVerify` in the events log).
+
 ### Changed
 
 - Text boxes on the page grow with what you type, up to 40% of the
@@ -21,6 +40,11 @@ under **Unreleased**.
   reported since the user last spoke, who it is still waiting on), so
   reports arriving one by one add up. Before, a member's message gave the
   lead the "answer the teammate" instructions meant for peers.
+
+### Fixed
+
+- An answer reaches the member when the lead put `→ <desk>` at the end of the options rather than the question line: the page passes it on (to the desk on the option picked, or the one all options share) and the lead is told when it did not.
+- A look-up member's Codex run now closes its stdin (`< /dev/null`); without it Codex waited on stdin forever and the member sat "waiting in the background" for hours.
 
 ## [0.4.0] - 2026-12-03
 
