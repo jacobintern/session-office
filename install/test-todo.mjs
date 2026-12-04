@@ -11,7 +11,7 @@ const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'mo
 const from = src.indexOf('const TODO_LINE_RE'), fn = src.indexOf('function todoCheck'), to = src.indexOf('\n}\n', fn) + 3
 const body = src.slice(from, to).split('\n').filter(l => !/^const todo(Snap|Drift)?Path\b/.test(l) && !/^\s*(async function|if \(todoBefore|const saved|try \{ const v|await \$|todoBefore = next)/.test(l)).join('\n')
 const dir = mkdtempSync(join(tmpdir(), 'todo-check-'))
-writeFileSync(join(dir, 'todo.mts'), `const TODO_DONE = () => '✓ 做完：'; const TODO_TAG = (_: string) => '〔不做〕'\n${body}\nexport { todoCheck }\n`)
+writeFileSync(join(dir, 'todo.mts'), `const TODO_DONE = () => '✓ 做完：'; const TODO_TAG = (k: string) => ({ you: '〔等你〕', me: '〔我〕', no: '〔不做〕' } as Record<string, string>)[k]; const TODO_AT_COMPUTER = () => '〔等你・電腦〕'\n${body}\nexport { todoCheck }\n`)
 const { todoCheck } = await import(join(dir, 'todo.mts'))
 
 let fail = 0
@@ -53,5 +53,15 @@ ok('N 對不上被抓到', r.includes('1 are unchanged'), r)
 // 8. 一對一：同前綴兩條、檔案只剩改寫過的 B
 r = todoCheck(['- 〔我〕 修正 production deployment 設定 A → 等', '- 〔我〕 修正 production deployment 設定 B → 等'], ['- 〔我〕 修正 production deployment 設定 B → 好了'], '待處理\n- 〔我〕 修正 production deployment 設定 B → 好了\n其餘 0 條沒變', F)
 ok('一對一配對只放過一條', r.includes('設定 A') && !r.includes('設定 B → 等'), r)
+
+// 組長的待辦只放使用者要做的：〔我〕項目要搬到任務清單（12-04 一位組長的清單長到 15 條）
+const leadAfter = ['- 〔等你〕 跟 CM 排 release', '- 〔我〕 並行遷移 job（#51）：等 reviewer 合併']
+r = todoCheck(leadAfter, leadAfter, '待處理\n其餘 2 條沒變', F, true)
+ok('組長待辦有〔我〕會提醒搬到任務清單', r.includes('並行遷移 job') && r.includes('task'), r)
+ok('組長的〔等你〕不提醒', !r.includes('跟 CM 排 release'), r)
+r = todoCheck(leadAfter, leadAfter, '待處理\n其餘 2 條沒變', F)
+ok('成員或一般桌的〔我〕不提醒', r === '', r)
+r = todoCheck(['- 〔等你〕 跟 CM 排 release'], ['- 〔等你〕 跟 CM 排 release'], '待處理\n其餘 1 條沒變', F, true)
+ok('組長只有〔等你〕不提醒', r === '', r)
 
 process.exit(fail)

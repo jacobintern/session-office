@@ -103,6 +103,7 @@ check('S2 按照建議 clears the open questions', not d.get('asked'), json.dump
 # S3: pause gives the stopped turn its own report
 # a turn that cannot end on its own before the pause lands (a fast model wrote 2000 characters in under 10 s;
 # Claude Code refuses a long foreground `sleep`)
+t_s3 = time.time()
 send('回歸測試 S3：用 Bash 前景跑 `python3 -c "import time; time.sleep(60)"`（不要放背景），跑完回一句「好了」。')
 wait(lambda d: d['state'] == 'working', 30)
 time.sleep(6)
@@ -118,6 +119,11 @@ d = desk()
 check('S4 idle desk keeps its activity after reload', d['state'] == 'idle' and d['activity'] == '已暫停', f"{d['state']} {d['activity']}")
 
 # S5: a reload right at the end of a turn keeps the report
+# a pause may leave S3's sleep running in the background (Claude Code moves it there): its notification starts a turn
+# of its own, so let it land and that turn end first, or it was still running when S5 looked (2026-12-04)
+time.sleep(max(0, t_s3 + 70 - time.time()))
+wait(lambda d: d['state'] != 'working', 90)
+time.sleep(3)
 src = open(REPO_MOD).read()
 before = desk().get('reportedAt') or 0
 send('回歸測試 S5：不用工具，寫約 500 字的台灣小吃介紹。')

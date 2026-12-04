@@ -7,6 +7,49 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+### Changed
+
+- Replies put their to-do changes under a `## 待處理` heading, before
+  `## 要你決定`, and the page shows them as a block of their own between
+  the report and the decisions. A desk's bubble shows its to-do changes
+  when it has no decisions and something on the list changed.
+  Under this reply's changes the block lists everything still on the
+  desk's list: the bridge copies each desk's to-do file to the page (the
+  `todos` collection), since a reply names only what changed.
+- A lead woken by a member's report, with no questions for you, waits up to
+  3 minutes for the other members still at work before it calls you over (its desk shows
+  等成員回報：…), so a report that the next member's message would undo
+  comes once; 99 of 109 such wakes came within 3 minutes. A turn you
+  started is answered right away, and a lead passes on what you asked for
+  as soon as a member brings it. A member waiting on you, one whose session
+  stopped answering, or one only waiting on its background work for over
+  15 minutes does not hold it. A reply written as a report while the
+  desk's own background work still runs is sent back once by the Stop hook
+  (office-hook.sh; tests: `install/test-hold-hook.py`).
+- A report with questions for you no longer waits for the desk's own
+  background work, and one without waits 10 minutes at most; a `sleep`
+  timer the session set itself does not count as background work (a
+  lead's five questions sat behind `sleep 11700` for hours).
+
+- A lead's to-do file holds only what you must do (〔等你〕, 〔等你・電腦〕); the
+  team's work and its progress live on the task list. A 〔我〕 item in a
+  lead's file is pointed out the next turn, to move it to its task
+  (`install/test-todo.mjs`).
+
+### Fixed
+
+- The page's full to-do list and off-the-rules counts are updated after
+  their first write: the bridge wrote over them without the document's
+  version, which the database refuses, so the page kept the first copy.
+- A `## 要你決定` heading inside a code block (a reply quoting the format
+  or showing a mock-up) is no longer taken for open questions; the last
+  heading outside code blocks counts, in the mod and on the page.
+- A lead is told about a quiet member once per step, also when the mod
+  reloads in between; before, each reload told it again.
+- The to-do check finds the list by its label at the start of a line, so a
+  reply that only mentions the word 待處理 inside a sentence is not read
+  as a list that miscounts.
+
 ### Added
 
 - A lead now hears when a member has gone quiet: busy, or waiting on a
@@ -18,9 +61,11 @@ under **Unreleased**.
 - The project overview on the page shows the plan as a checklist (every
   task, ticked once 完成, with its state and owner) and, when the office
   caught any desk of the project against its rules in the last 7 days, a
-  "⚠ off-plan" count with what was caught: a lead doing the work itself or
-  answering at length without dispatching, a to-do list out of step, a
-  member gone quiet, a builder trying to verify its own work. The bridge
+  red "⚠ off-plan" count with what was caught: a lead doing the work itself
+  or answering at length without dispatching, a member gone quiet, a
+  builder trying to verify its own work. A to-do list out of step is a
+  slip in the reply's format, not work off the plan, so it is counted
+  apart and not in red. The bridge
   sums these from the events log into a `deviations` document per project.
 - When the member that built a task marks it 完成 itself, its lead is told
   (once it is free) to have another member verify it and to set the task
