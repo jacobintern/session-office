@@ -15,6 +15,8 @@ type OfficeConfig = {
   city?: { lat: number; lng: number }
   newSessionDirs?: string[]
   language?: 'zh-TW' | 'en'
+  /** when the page's first-run setup was last applied; null: not yet (the page shows it). Absent: a config from before it, set up by hand. */
+  setupAt?: number | null
 }
 let cfg: OfficeConfig = {}
 let OFFICE_URL = ''
@@ -1670,8 +1672,9 @@ async function putDoc($: EngineInterface, collection: string, docId: string, dat
 
 async function heartbeat($: EngineInterface) {
   await putMeta($, 'bridge', { seenAt: Date.now(), sessionId: await $.session.id() })
-  // what the page needs from the config (never the Jira email or token)
-  const pub = JSON.stringify({ jiraSite: cfg.jira?.site ?? null, codex: cfg.codex !== false, tutor: cfg.tutor !== false, analyst: cfg.analyst !== false, city: cfg.city ?? null, newSessionDirs: (cfg.newSessionDirs ?? []).map(d => d.replace(/^~(?=\/|$)/, home)) })
+  await applySetup($)
+  // what the page needs from the config (never the Jira email or token); setupAt null opens the page's first-run setup
+  const pub = JSON.stringify({ setupAt: 'setupAt' in cfg ? cfg.setupAt ?? null : 1, language: cfg.language ?? 'zh-TW', jiraSite: cfg.jira?.site ?? null, codex: cfg.codex !== false, tutor: cfg.tutor !== false, analyst: cfg.analyst !== false, city: cfg.city ?? null, newSessionDirs: (cfg.newSessionDirs ?? []).map(d => d.replace(/^~(?=\/|$)/, home)) })
   if (pub !== configPublished && (await putMeta($, 'config', JSON.parse(pub)))) configPublished = pub
   // the page's 中 / EN switch, for the sessions' reply language and headings (readUiLang)
   try {
@@ -1680,6 +1683,32 @@ async function heartbeat($: EngineInterface) {
   } catch { /* the page has not written it yet */ }
 }
 let configPublished = '', langCopied = ''
+// The page's setup (first run, or 設定 later) writes meta/setup; the bridge copies the optional features from it into
+// config.json. Only these keys: the officeUrl and the Jira email and token never come from the page.
+const SETUP_KEYS = ['codex', 'tutor', 'analyst', 'language', 'city', 'newSessionDirs'] as const
+async function applySetup($: EngineInterface) {
+  const doc = docsIn(await $.tool.call({ tool: 'ArtifactData', action: 'get', url: OFFICE_URL, collection: 'meta', doc_id: 'setup' }))[0]
+  const at = Number(doc?.data?.at)
+  const path = `${officeDir}/config.json`
+  // a config set up by hand (no setupAt) takes only a setup saved after the file was last written, not one left on the page
+  let since = cfg.setupAt ?? 0
+  if (!('setupAt' in cfg)) since = Number((await $.process.run(['date', '-r', path, '+%s'], { timeoutMs: 5000 }).catch(() => null))?.stdout.trim()) * 1000 || Date.now()
+  if (!doc?.data || !(at > since)) return
+  let file: Record<string, unknown>
+  try { file = JSON.parse(await $.fs.read(path)) } catch { report($, 'setup: config.json unreadable, not applied'); return }
+  const d = doc.data
+  for (const k of SETUP_KEYS) {
+    const v = d[k]
+    if (k === 'city' ? v && typeof v === 'object' && Number.isFinite(Number((v as { lat?: unknown }).lat)) && Number.isFinite(Number((v as { lng?: unknown }).lng))
+      : k === 'newSessionDirs' ? Array.isArray(v) && v.every(x => typeof x === 'string')
+      : k === 'language' ? v === 'zh-TW' || v === 'en'
+      : typeof v === 'boolean') file[k] = k === 'city' ? { lat: Number((v as { lat: unknown }).lat), lng: Number((v as { lng: unknown }).lng) } : v
+  }
+  file.setupAt = at
+  await $.fs.write(path, JSON.stringify(file, null, 2) + '\n')
+  await loadConfig($)
+  logEvent($, 'setup', {})
+}
 
 async function loadConfig($: EngineInterface) {
   try { cfg = JSON.parse(await $.fs.read(`${officeDir}/config.json`)) as OfficeConfig } catch { cfg = {} }

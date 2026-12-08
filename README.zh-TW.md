@@ -71,9 +71,10 @@ session ─(office mod)→ ~/.claude/office/desks/<id>.json
 4. 執行安裝程式，再把網址填進設定檔：
 
    ```sh
-   ./install/install.sh          # --no-launchd 不裝 LaunchAgent，--uninstall 移除
-   $EDITOR ~/.claude/office/config.json
+   ./install/install.sh          # --no-launchd 不裝 LaunchAgent，--jira 之後再設 Jira，--uninstall 移除
    ```
+
+   安裝程式會問頁面網址，以及要不要接 Jira（Jira 的 email 和 token 只存在你的電腦）。選填功能（Codex 秘書、英文小老師、用量分析師、城市、新 session 的資料夾）在頁面上選：第一次打開頁面會跳出「設定」，之後按頁首的 ⚙ 可以再改。
 
 5. 等 bridge 起來（不用自己開）。一分鐘內 watchdog 會開一個 iTerm2 分頁跑 bridge。第一次會有三個確認，全部按完 bridge 才會開始運作：
    - macOS：允許 watchdog 控制 iTerm2（自動化權限）；
@@ -108,6 +109,8 @@ session ─(office mod)→ ~/.claude/office/desks/<id>.json
 每個 session 啟動 15 秒後會跑一次同樣的檢查，只有失敗時才跳出一行提示。
 
 ## 設定：`~/.claude/office/config.json`
+
+頁面的「設定」（⚙）會幫你把選填功能寫進這個檔案；你也可以照舊手動改，改完重開橋接分頁。
 
 | 欄位 | 意義 |
 |---|---|

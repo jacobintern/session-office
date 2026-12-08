@@ -11,7 +11,8 @@ cp "$repo/install/office-hook.sh" "$office/office-hook.sh"
 # config.json: the page this office syncs to, from OFFICE_URL on the first start
 if [ ! -f "$office/config.json" ]; then
   [ -n "${OFFICE_URL:-}" ] || { echo "Set OFFICE_URL (the published page) on the first start."; exit 1; }
-  print -r -- "{\"officeUrl\": \"$OFFICE_URL\", \"bridgeCwd\": \"/work\", \"jira\": null, \"codex\": false, \"newSessionDirs\": [\"/work\"]}" > "$office/config.json"
+  # setupAt null: the page opens its setup on the first visit (Codex starts off: the image has no Codex CLI)
+  print -r -- "{\"officeUrl\": \"$OFFICE_URL\", \"bridgeCwd\": \"/work\", \"jira\": null, \"codex\": false, \"newSessionDirs\": [\"/work\"], \"setupAt\": null}" > "$office/config.json"
 fi
 
 # the same settings hooks install.sh adds on a Mac

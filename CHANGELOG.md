@@ -145,6 +145,15 @@ under **Unreleased**.
 
 ### Added
 
+- First-run setup on the page: on the first visit it asks which optional
+  features to use (Codex secretary, English tutor, usage analyst, the city,
+  folders for new sessions, the default reply language until the 中 / EN
+  switch is pressed), and ⚙ in the
+  header opens it again. The bridge copies the choices into `config.json`
+  within a minute. `install.sh` now asks only for the page's URL and, if
+  wanted, the Jira account (`--jira` sets it later); the token goes to
+  `~/.jira_api_token` and never reaches the page. A config set up by hand
+  (no `setupAt`) is not asked again, nor overwritten by a setup left on the page.
 - The English tutor has a word of the day: a word engineers in Taiwan often
   misuse, with meaning, an example and the usual mistake. Her name tag flags it
   until you open her that day. Past words stay in the page's `words` collection

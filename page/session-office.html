@@ -105,6 +105,11 @@
   .lang-btn:hover { color: var(--fg); border-color: var(--fg); }
   .spawn-btn:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
   .field { display: grid; gap: 4px; font-size: .85rem; color: var(--muted); }
+  .panel.narrow { width: min(560px, 100%); }
+  .sufeat { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .sufeat legend { font-size: .85rem; color: var(--muted); padding: 0; margin-bottom: 4px; }
+  .sufeat label { display: flex; gap: 8px; align-items: baseline; }
+  .sufeat small { color: var(--muted); }
   .smode { display: flex; gap: 6px; }
   .smode label { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; font-size: .85rem; cursor: pointer; }
   .smode label:has(input:checked) { border-color: var(--accent); color: var(--accent); font-weight: 600; }
@@ -420,7 +425,7 @@
   <header>
     <h1>Session Office</h1>
     <p class="sub">每個 Claude Code session 一張桌子。做完一輪的同事會走到你桌前匯報；點他或泡泡看全文，回覆或按「收到」他就回座位。</p>
-    <div class="stat"><span class="bridge" id="bridge-state" data-state="wait"><i aria-hidden="true"></i><span id="bridge-text">橋接 連線中…</span></span><span>在線 <b id="n-online">0</b></span><span>待匯報 <b id="n-waiting">0</b></span><button type="button" class="lang-btn" id="lang-toggle">EN</button><button type="button" class="spawn-btn" id="spawn-open">＋ 新開 session</button></div>
+    <div class="stat"><span class="bridge" id="bridge-state" data-state="wait"><i aria-hidden="true"></i><span id="bridge-text">橋接 連線中…</span></span><span>在線 <b id="n-online">0</b></span><span>待匯報 <b id="n-waiting">0</b></span><button type="button" class="lang-btn" id="lang-toggle">EN</button><button type="button" class="lang-btn" id="setup-open" hidden>⚙</button><button type="button" class="spawn-btn" id="spawn-open">＋ 新開 session</button></div>
   </header>
 
   <div class="banner" id="banner" hidden></div>
@@ -537,6 +542,28 @@
         <div class="evlist" id="e-list"></div>
       </div>
       <button type="button" class="panel-back" id="e-back">‹ 回清單</button>
+    </div>
+  </div>
+
+  <div class="modal" id="setupq" hidden>
+    <div class="panel narrow" role="dialog" aria-modal="true" aria-labelledby="su-title">
+      <header><span class="label" id="su-title">設定</span><button type="button" class="close" id="su-close" aria-label="關閉">×</button></header>
+      <form id="su-form">
+        <div class="body">
+          <div class="line" id="su-intro"></div>
+          <fieldset class="sufeat"><legend id="su-feat"></legend>
+            <label><input type="checkbox" id="su-codex"><span><span id="su-codex-l"></span> <small id="su-codex-h"></small></span></label>
+            <label><input type="checkbox" id="su-tutor"><span><span id="su-tutor-l"></span> <small id="su-tutor-h"></small></span></label>
+            <label><input type="checkbox" id="su-analyst"><span><span id="su-analyst-l"></span> <small id="su-analyst-h"></small></span></label>
+          </fieldset>
+          <label class="field"><span id="su-lang-l"></span><select id="su-lang"><option value="zh-TW">繁體中文</option><option value="en">English</option></select></label>
+          <label class="field"><span id="su-city-l"></span><select id="su-city"></select></label>
+          <label class="field"><span id="su-dirs-l"></span><textarea id="su-dirs" rows="3" autocomplete="off"></textarea></label>
+          <div class="line" id="su-jira"></div>
+          <div class="line" id="su-msg" hidden></div>
+        </div>
+        <div class="reply"><button type="submit" id="su-save"></button></div>
+      </form>
     </div>
   </div>
   </main>
@@ -1644,6 +1671,8 @@
   function applyConfig() {
     if (officeCfg?.city) { SKY_AT.lat = officeCfg.city.lat; SKY_AT.lng = officeCfg.city.lng; }
     document.getElementById('feed').hidden = !!officeCfg && !officeCfg.jiraSite;
+    document.getElementById('setup-open').hidden = !officeCfg;
+    maybeFirstSetup();
   }
   // what clicking her shows: what is left of each window and when it resets
   function codexCard() {
@@ -1933,7 +1962,7 @@
     if (ov) parts.push(ov);
     // the tutor and the analyst have no desk to tap on a phone: two buttons open their panels
     const npcs = document.createElement('div'); npcs.className = 'pnpcs';
-    for (const [show, label, open] of [[officeCfg?.codex !== false, tt('cxTitle'), () => openCodex()], [officeCfg?.tutor !== false, tt('tutor'), () => openTutor()], [officeCfg?.analyst !== false, tt('analyst'), () => openAnalyst()], [true, tt('evGuard'), () => openEvents()]]) {
+    for (const [show, label, open] of [[officeCfg?.codex !== false, tt('cxTitle'), () => openCodex()], [officeCfg?.tutor !== false, tt('tutor'), () => openTutor()], [officeCfg?.analyst !== false, tt('analyst'), () => openAnalyst()], [true, tt('evGuard'), () => openEvents()], [!!officeCfg, SU.title, () => openSetup(false)]]) {
       if (!show) continue;
       const btn = document.createElement('button'); btn.type = 'button'; btn.textContent = label; btn.addEventListener('click', open); npcs.append(btn);
     }
@@ -3345,6 +3374,68 @@
   // ---- the guard's event log: meta/events holds the last 100 lines of ~/.claude/office/events.log, newest first ----
   const eventsq = document.getElementById('eventsq'), eList = document.getElementById('e-list'), eFilter = document.getElementById('e-filter');
   function openEvents() { eventsq.hidden = false; renderEvents(); }
+
+  // ---- setup: which optional features to use. Until a setup is applied the bridge publishes setupAt null in
+  // meta/config, and the page opens this on its own; 設定 in the list opens it later. The page writes meta/setup and
+  // the bridge copies it into config.json within a minute (never the page URL or the Jira email and token).
+  const SU = {
+    zh: { title: '設定', introFirst: '歡迎！先選要用哪些選填功能，之後隨時可以從清單裡的「設定」改。', intro: '改完按儲存，橋接一分鐘內套用。', feat: '選填功能',
+      codex: 'Codex 秘書', codexH: '在頁面上問 Codex（唯讀）；電腦要裝 Codex CLI，用你自己的 ChatGPT 方案', tutor: '英文小老師', tutorH: '幫你改英文句子', analyst: '用量分析師', analystH: '看 Claude 用量的走勢',
+      lang: 'Session 回覆的預設語言（還沒按過右上角中 / EN 時用；按過就跟切換走）', city: '城市（窗外的日出日落）', cityNow: '目前：{lat}, {lng}', dirs: '從頁面開新 session 時可選的資料夾（一行一個）',
+      jira: 'Jira 要在電腦上設定：跑 <code>install/install.sh --jira</code>，帳號和 token 只會存在你的電腦。', save: '儲存', saved: '已送出，橋接一分鐘內套用。', failed: '沒存成功：{e}', noDirs: '至少填一個資料夾' },
+    en: { title: 'Settings', introFirst: 'Welcome! Pick the optional features you want; you can change them any time from Settings in the list.', intro: 'Save, and the bridge applies it within a minute.', feat: 'Optional features',
+      codex: 'Codex secretary', codexH: 'ask Codex from the page (read-only); needs the Codex CLI and your own ChatGPT plan', tutor: 'English tutor', tutorH: 'corrects your English sentences', analyst: 'Usage analyst', analystH: 'trends in your Claude usage',
+      lang: 'Default reply language for sessions (used until someone presses the 中 / EN switch, which decides from then on)', city: 'City (sunrise and sunset outside the window)', cityNow: 'Current: {lat}, {lng}', dirs: 'Folders offered for a new session from the page (one per line)',
+      jira: 'Jira is set up on the computer: run <code>install/install.sh --jira</code>; the account and token stay on your computer.', save: 'Save', saved: 'Sent; the bridge applies it within a minute.', failed: 'Not saved: {e}', noDirs: 'Give at least one folder' },
+  }[LANG];
+  const SU_CITIES = [['台北 Taipei', 25.033, 121.565], ['東京 Tokyo', 35.676, 139.65], ['香港 Hong Kong', 22.319, 114.169], ['新加坡 Singapore', 1.352, 103.82], ['倫敦 London', 51.507, -0.128], ['紐約 New York', 40.713, -74.006], ['舊金山 San Francisco', 37.775, -122.419], ['雪梨 Sydney', -33.869, 151.209]];
+  const setupq = document.getElementById('setupq'), suForm = document.getElementById('su-form'), suCity = document.getElementById('su-city'), suMsg = document.getElementById('su-msg');
+  let setupOpened = false, setupSentAt = 0;
+  for (const [id, key] of [['su-title', 'title'], ['su-feat', 'feat'], ['su-codex-l', 'codex'], ['su-codex-h', 'codexH'], ['su-tutor-l', 'tutor'], ['su-tutor-h', 'tutorH'], ['su-analyst-l', 'analyst'], ['su-analyst-h', 'analystH'], ['su-lang-l', 'lang'], ['su-city-l', 'city'], ['su-dirs-l', 'dirs'], ['su-save', 'save']]) document.getElementById(id).textContent = SU[key];
+  document.getElementById('su-jira').innerHTML = SU.jira;
+  function openSetup(first) {
+    const c = officeCfg || {};
+    document.getElementById('su-intro').textContent = first ? SU.introFirst : SU.intro;
+    document.getElementById('su-codex').checked = c.codex !== false;
+    document.getElementById('su-tutor').checked = c.tutor !== false;
+    document.getElementById('su-analyst').checked = c.analyst !== false;
+    document.getElementById('su-lang').value = c.language === 'en' ? 'en' : 'zh-TW';
+    const at = c.city || { lat: SKY_AT.lat, lng: SKY_AT.lng };
+    suCity.replaceChildren(...SU_CITIES.map(([n, lat, lng]) => new Option(n, `${lat},${lng}`)));
+    const cur = `${at.lat},${at.lng}`;
+    if (![...suCity.options].some(o => o.value === cur)) suCity.prepend(new Option(SU.cityNow.replace('{lat}', at.lat).replace('{lng}', at.lng), cur));
+    suCity.value = cur;
+    document.getElementById('su-dirs').value = (c.newSessionDirs || []).join('\n');
+    suMsg.hidden = true;
+    setupq.hidden = false;
+  }
+  function closeSetup() { setupq.hidden = true; }
+  function maybeFirstSetup() {
+    if (setupOpened || !officeCfg || officeCfg.setupAt !== null || !canWrite || Date.now() - setupSentAt < 120000) return;
+    setupOpened = true; openSetup(true);
+  }
+  const setupBtn = document.getElementById('setup-open');
+  setupBtn.title = setupBtn.ariaLabel = SU.title;
+  setupBtn.addEventListener('click', () => openSetup(false));
+  document.getElementById('su-close').addEventListener('click', closeSetup);
+  closeOnBackdrop(setupq, closeSetup);
+  document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !setupq.hidden) closeSetup(); });
+  // Enter on the city list picks it, it does not save the whole form
+  suCity.addEventListener('keydown', ev => { if (ev.key === 'Enter') ev.preventDefault(); });
+  suForm.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const dirs = document.getElementById('su-dirs').value.split('\n').map(x => x.trim()).filter(Boolean);
+    if (!dirs.length) { suMsg.textContent = SU.noDirs; suMsg.hidden = false; return; }
+    const [lat, lng] = suCity.value.split(',').map(Number);
+    const data = { codex: document.getElementById('su-codex').checked, tutor: document.getElementById('su-tutor').checked, analyst: document.getElementById('su-analyst').checked,
+      language: document.getElementById('su-lang').value, city: { lat, lng }, newSessionDirs: dirs, at: Date.now() };
+    try {
+      await db.doc('meta/setup').set(data);
+      setupSentAt = Date.now();
+      suMsg.textContent = SU.saved; suMsg.hidden = false;
+      setTimeout(closeSetup, 1500);
+    } catch (e) { suMsg.textContent = SU.failed.replace('{e}', String(e?.message || e).slice(0, 120)); suMsg.hidden = false; }
+  });
   function closeEvents() { eventsq.hidden = true; }
   document.getElementById('e-close').addEventListener('click', closeEvents);
   document.getElementById('e-back').addEventListener('click', closeEvents);

@@ -94,12 +94,16 @@ fix for anything that fails.
    > `user` and `sample` capabilities, and publish every file in `page/chars/` alongside it
    > at `chars/<file name>`. Give me the artifact's URL.
 
-4. Run the installer, then put the URL in the config:
+4. Run the installer. It asks for the page's URL and whether to connect Jira
+   (the Jira email and token stay on your computer):
 
    ```sh
-   ./install/install.sh          # --no-launchd to skip the LaunchAgent, --uninstall to remove it
-   $EDITOR ~/.claude/office/config.json
+   ./install/install.sh          # --no-launchd to skip the LaunchAgent, --jira to set Jira later, --uninstall to remove it
    ```
+
+   The optional features (Codex secretary, English tutor, usage analyst, city,
+   folders for new sessions) are picked on the page: it opens Settings on your
+   first visit, and ⚙ in the header opens it again.
 
 5. Wait for the bridge (nothing to start by hand). Within a minute the watchdog opens an iTerm2 tab running
    the bridge. The first time, macOS and Claude Code ask three things; the
@@ -139,6 +143,8 @@ Every session runs the same checks 15 seconds after it starts and shows a
 one-line notice only when one fails.
 
 ## Configuration — `~/.claude/office/config.json`
+
+The page's Settings (⚙) writes the optional features here for you; you can still edit the file by hand and restart the bridge tab.
 
 | key | meaning |
 |---|---|
