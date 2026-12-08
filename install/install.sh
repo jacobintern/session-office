@@ -5,7 +5,9 @@
 #   a LaunchAgent                runs the watchdog at login and every minute
 #   office-hook.sh               settings hooks in ~/.claude/settings.json: permission
 #                                dialogs on the page, background work after a turn
-# Usage: install.sh [--no-launchd] | --uninstall | --check
+# Usage: install.sh [--no-launchd] | --jira | --uninstall | --check
+# The optional features are chosen on the page (it opens its setup on the first visit); this asks only for the
+# page's URL and, with --jira or when asked, the Jira account, which never goes to the page.
 set -e
 here=${0:A:h}
 office="$HOME/.claude/office"
@@ -51,11 +53,45 @@ fi
 command -v claude >/dev/null || echo "warning: 'claude' is not on PATH; the bridge tab will fail to start."
 [ -d /Applications/iTerm.app ] || echo "warning: iTerm2 not found in /Applications; the watchdog opens the bridge there."
 
+# asks for the Jira site, email and API token: the token goes to ~/.jira_api_token (mode 600), the rest to config.json
+ask_jira() {
+  local site email token
+  read -r "site?Jira site (e.g. https://yourteam.atlassian.net; empty to skip): " || return 0
+  [ -n "$site" ] || { echo "No Jira."; return 0; }
+  read -r "email?Jira account email: " || true
+  read -rs "token?Jira API token (not shown): " || true; echo
+  [ -n "$email" ] && [ -n "$token" ] || { echo "Email or token missing; Jira left as it was."; return 0; }
+  ( umask 077; print -rn -- "$token" > "$HOME/.jira_api_token" )
+  node - "$office/config.json" "${site%/}" "$email" <<'JS'
+const fs = require('fs'), [file, site, email] = process.argv.slice(2)
+const c = JSON.parse(fs.readFileSync(file, 'utf8')); c.jira = { site, email }
+fs.writeFileSync(file, JSON.stringify(c, null, 2) + '\n')
+JS
+  echo "Jira set: $site as $email (token in ~/.jira_api_token)."
+}
+
 mkdir -p "$office/desks" "$office/inbox" "$office/hook"
+if [ "$1" = "--jira" ]; then
+  [ -f "$office/config.json" ] || { echo "Run install.sh first."; exit 1; }
+  ask_jira; exit 0
+fi
 if [ ! -f "$office/config.json" ]; then
-  cp "$here/config.example.json" "$office/config.json"
+  command -v node >/dev/null || { echo "install.sh needs node to write $office/config.json; install Node.js and run it again."; exit 1; }
+  url=""
+  if [ -t 0 ]; then
+    echo "Paste the URL of the page you published (README, step 3), or leave it empty to fill in later:"
+    read -r "url?Page URL: " || true
+  fi
+  # setupAt null: the page opens its setup on the first visit, to pick the optional features
+  node -e 'const [f, url] = process.argv.slice(1); require("fs").writeFileSync(f, JSON.stringify({ officeUrl: url, bridgeCwd: "~", jira: null, newSessionDirs: ["~"], setupAt: null }, null, 2) + "\n")' "$office/config.json" "${url:-https://claude.ai/artifact/<your-artifact-id>}"
   chmod 600 "$office/config.json"
-  echo "Wrote $office/config.json — set officeUrl once the page is published."
+  echo "Wrote $office/config.json."
+  [ -n "$url" ] || echo "Set officeUrl in it once the page is published."
+  if [ -t 0 ]; then
+    read -r "yn?Connect Jira now? [y/N] " || true
+    [[ "$yn" == [yY]* ]] && ask_jira
+  fi
+  echo "The optional features (Codex, tutor, analyst, city, folders) are chosen on the page: it asks on your first visit."
 else
   echo "Kept the existing $office/config.json."
 fi
