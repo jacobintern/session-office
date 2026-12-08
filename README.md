@@ -173,6 +173,13 @@ say something, with “Ask”. She asks Claude from the page itself (the `sample
 capability, on your own claude.ai usage), so she works without the bridge; the
 first time, claude.ai asks you to allow it.
 
+She also has a word of the day: an English word engineers in Taiwan often
+misuse, with its meaning, an example from that kind of work, and the usual
+mistake. Her name tag says so until you open her that day; the first open of the
+day picks it, one short call. Past words are kept in the `words` collection, and
+the page checks new picks against them itself, so the request never carries that
+history and stays the same size however long you use it.
+
 ## Usage analyst
 
 Click yourself to see what is left of your 5-hour and weekly limits and when

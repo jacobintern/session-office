@@ -258,6 +258,11 @@
   .hist .item { display: grid; gap: 6px; margin-bottom: 12px; }
   .hist .when { font-size: .78rem; color: var(--muted); overflow-wrap: anywhere; }
   .tpairs { display: grid; gap: 10px; min-width: 0; }
+  .tword { display: grid; gap: 4px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bubble); color: var(--bubble-fg); margin-bottom: 10px; }
+  .tword .wh { font-size: 12px; opacity: .75; }
+  .tword .ww { font-size: 18px; font-weight: 700; }
+  .tword details { font-size: 12px; opacity: .85; }
+  .tword details li { margin: 2px 0; }
   .tpair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; min-width: 0; }
   .tpair .src { grid-row: span 3; color: var(--muted); font-size: .9rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
   .tpair .dst { font-size: .95rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
@@ -480,6 +485,7 @@
     <div class="panel" role="dialog" aria-modal="true" aria-labelledby="t-title">
       <header><span class="label" id="t-title">英文小老師</span><span class="meta" id="t-hint">中文段落翻成英文，其他翻成繁體中文</span><button type="button" class="close" id="t-close" aria-label="關閉">×</button></header>
       <div class="body">
+        <div class="tword" id="t-word" hidden></div>
         <div class="line" id="t-empty">貼上要翻的文字按「逐段翻譯」，會一段原文、一段譯文對照列出來。對翻譯有疑問，或想知道某句英文怎麼說，打問題按「問老師」。</div>
         <div class="tpairs" id="t-pairs"></div>
         <div class="tpairs" id="t-chat"></div>
@@ -563,6 +569,7 @@
   let renaming = false, renamed = null; // the pencil rename in the report window
   let actors = new Map();     // id -> animation state
   let db = null, canWrite = true;
+  let wordsDocs = null;       // the tutor's word of the day, one doc per date (collection words); null until loaded
   let hover = null;
 
   const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -601,7 +608,7 @@
       tutorCopy: '複製', tutorCopyAll: '複製全部譯文', tutorCopied: '已複製', tutorNote: '小提醒：', tutorYouAsked: '你問：',
       tutorThinking: '老師想一下…', tutorRow: '翻譯中…', tutorMissing: '有幾段沒翻到，可以把那幾段再貼一次。', tutorTrunc: '太長被截斷了，後面的段落請分批貼。',
       tutorOff: '這裡叫不到 Claude（要在 claude.ai 上開這個頁面）。', tutorDenied: '這個頁面沒有被允許使用 Claude。重新整理後再按一次，會再問你一次。',
-      tutorRate: 'Claude 的用量或次數到上限了，等一下再試。', tutorFail: '沒有完成（{code}），可以再按一次。',
+      tutorRate: 'Claude 的用量或次數到上限了，等一下再試。', wordTag: '今日一字', wordHead: '今日一字', wordEx: '例句：', wordMiss: '常見誤用：', wordPast: '之前的字（{n}）', wordMaking: '老師在挑今天的字…', wordNone: '今天的字還沒挑好，下次打開再試。', tutorFail: '沒有完成（{code}），可以再按一次。',
       analyst: '用量分析師', analystHint: '照最近的消耗速度預估額度，數字由橋接每分鐘記一次', analystPh: '問分析師，例如「哪個 session 最燒」「要不要先交接」（Enter 送出，Shift+Enter 換行）', analystAsk: '問分析師',
       cxTitle: '問 Codex', cxHint: '唯讀：只查不改檔；在背景跑，答案會回到這裡', cxPh: '問 Codex，例如「這個 repo 的金流 callback 在哪裡處理」（Enter 送出，Shift+Enter 換行）', cxCwd: '資料夾', cxNew: '新對話', cxStop: '停止', cxPending: '排隊中…', cxRunning: 'Codex 查資料中…（{s}）', cxFailed: '失敗：{e}', cxCancelled: '已停止', cxCancelling: '停止中…', cxNewNext: '下一題會開新對話', cxFollow: '接續上一題（{cwd}）', cxFresh: '新對話（{cwd}）', cxNoBridge: '橋接沒在跑，問題會排隊到它回來', evGuard: '警衛', evTitle: '警衛：最近事件', evHint: '每個 session 的載入、收到指令、狀態和專案改變；完整紀錄在這台 Mac 的 ~/.claude/office/events.log', evFilter: '只看', evAll: '全部 session', evEmpty: '還沒有事件。橋接會把 ~/.claude/office/events.log 最近 100 筆同步到這裡。', evLoad: '重新載入：專案 {p}', evNoProject: '重新載入：沒有專案', evInstr: '收到指令「{x}」', evState: '{a} → {b}', evProject: '專案 {a} → {b}', evFailed: '指令沒送到：{x}', evNone: '（無）', evWake: '{b} 貼了新卡，叫醒 {a} 去讀', evTask: '任務 #{n}「{t}」→ {s}', evHire: '{a} 找了 {b}', evDismiss: '解散 {b}', routedNote: '（頁面已把第 {items} 題的回覆直接送到「{who}」，不用再轉達；成員約半分鐘內會收到，在那之前它說沒收到是正常的。）', routedText: '我在「{lead}」那桌回覆了要你執行的這題：\n題目：{q}\n我的回答：{a}', evForward: '把 {a} 沒交出去的問題轉給 {b}', evCtxWarn: '{a} 的對話用到 {p}%，通知 {b} 換人接手', routeMissed: '第 {items} 題的回覆要直接送到「{who}」，但對不上：{why}。補上題號（例如「1. a」）再送；再按一次送出就只交給這桌。', routeNoNumber: '回覆裡沒有題號', noNumber: '有 {n} 題，這個回覆沒寫題號，它分不出是哪一題。補上題號（例如「1. a 2. b」）再送；再按一次送出就照原樣送。', routeNoDesk: '那桌現在不在線上', ovHead: '專案', ovWrap: '收尾', ovWrapSure: '確定收尾？', ovWrapHint: '請組長收尾：盤點任務和 MR、沒做完的寫交接、回顧、解散成員；按兩下才會送出', wrapText: '收尾這個專案', ovDone: '{d}/{t} 完成', ovNoTasks: '還沒有任務', ovPlanning: '組長規劃中', ovAsks: '要你決定（點一下打開回覆）', ovDesk: '到電腦前再做', ovDeskHint: '{who} 的待處理：只有你本人在電腦前做得了', ovAskHint: '打開 {who} 回覆', ovStuckOthers: '卡住（等別人）', ovPlan: '計畫：{d}/{t} 達成', ovDev: '⚠ 偏離 {n} 次', ovFmt: '格式 {n} 次', todoHead: '待處理', todoAskHint: '要交代或請教這條：輸入框帶入它的代號，送出時頁面會把原文附給它', todoAskPrefix: '{r}：', todoRef: '待{n}', todoRefNote: '（{r} 是待處理「{t}」）', todoMark: '✓ 好了', todoMarkHint: '標記這條已處理：不會叫醒它，那桌下次收到你的訊息時會用「✓ 做完」移掉', todoUnmark: '取消', todoUnmarkHint: '取消標記（它還沒移掉之前都可以取消）', todoAll: '目前全部 {n} 條', todoNone: '目前沒有待處理', devPlan: '沒照計畫', devFmt: '格式', ovDevHead: '偏離紀錄（近 7 天，Session Office 抓到並提醒過的）', devKind: { leadHandsOn: '組長自己動手', leadSoloReply: '組長長篇回覆沒派工', todoDrift: '待辦對不上', memberQuiet: '成員沒消息', memberStopped: '成員停下來沒回報', selfVerify: '實作者想自己驗收' }, ovClear: '沒卡', ovWaitYou: '等你 {n} 件', ovWait: '（等 {w}，{d}）', cxEmpty: '還沒問過。問題會交給橋接在背景用 `codex exec` 唯讀模式回答，三天後自動清掉。',
       anForecast: '**額度預估**', anRank: '**各 session 花費**（還在線上的）', anNoData: '還沒有用量紀錄（橋接每分鐘記一次，剛開始要等幾分鐘）。', anNoDesk: '沒有在線上的 session。',
@@ -649,7 +656,7 @@
       tutorCopy: 'Copy', tutorCopyAll: 'Copy all translations', tutorCopied: 'Copied', tutorNote: 'Tip: ', tutorYouAsked: 'You asked: ',
       tutorThinking: 'Thinking…', tutorRow: 'Translating…', tutorMissing: 'Some paragraphs came back empty; paste them again.', tutorTrunc: 'Cut short: paste the rest in a second batch.',
       tutorOff: 'Claude is not reachable here (open this page on claude.ai).', tutorDenied: 'This page is not allowed to use Claude. Reload and try again to be asked once more.',
-      tutorRate: 'Claude’s usage or rate limit is reached; try again later.', tutorFail: 'Did not finish ({code}); try again.',
+      tutorRate: 'Claude’s usage or rate limit is reached; try again later.', wordTag: 'Word of the day', wordHead: 'Word of the day', wordEx: 'Example: ', wordMiss: 'Often misused: ', wordPast: 'Earlier words ({n})', wordMaking: 'Picking today’s word…', wordNone: 'Today’s word is not ready; try again next time.', tutorFail: 'Did not finish ({code}); try again.',
       analyst: 'Usage analyst', analystHint: 'Forecasts your limits from the recent burn rate; the bridge records a reading every minute', analystPh: 'Ask the analyst, e.g. “which session burns most”, “should I hand off now” (Enter sends, Shift+Enter for a new line)', analystAsk: 'Ask',
       cxTitle: 'Ask Codex', cxHint: 'Read-only: it looks, it does not edit; runs in the background and answers here', cxPh: 'Ask Codex, e.g. “where does this repo handle the payment callback” (Enter sends, Shift+Enter for a new line)', cxCwd: 'Folder', cxNew: 'New chat', cxStop: 'Stop', cxPending: 'Queued…', cxRunning: 'Codex is looking… ({s})', cxFailed: 'Failed: {e}', cxCancelled: 'Stopped', cxCancelling: 'Stopping…', cxNewNext: 'The next question starts a new chat', cxFollow: 'Follows up ({cwd})', cxFresh: 'New chat ({cwd})', cxNoBridge: 'The bridge is not running; questions wait until it is back', evGuard: 'Guard', evTitle: 'Guard: recent events', evHint: "Each session's loads, instructions taken, state and project changes; the full log is ~/.claude/office/events.log on this Mac", evFilter: 'Show', evAll: 'All sessions', evEmpty: 'No events yet. The bridge copies the last 100 lines of ~/.claude/office/events.log here.', evLoad: 'Reloaded: project {p}', evNoProject: 'Reloaded: no project', evInstr: 'Took the instruction “{x}”', evState: '{a} → {b}', evProject: 'Project {a} → {b}', evFailed: 'Instruction not delivered: {x}', evNone: '(none)', evWake: '{b} posted a card; woke {a} to read it', evTask: 'Task #{n} “{t}” → {s}', evHire: '{a} hired {b}', evDismiss: 'Dismissed {b}', routedNote: '(The page sent the answer to item {items} straight to "{who}"; no need to relay it. It reaches the member within about half a minute, so a member that says it has nothing before then is not missing it.)', routedText: 'I answered this item for you to carry out, at "{lead}":\nQuestion: {q}\nMy answer: {a}', evForward: 'Forwarded the question {a} left to {b}', evCtxWarn: "{a}'s conversation is at {p}%; told {b} to hand it over", routeMissed: 'The answer to item {items} should go straight to "{who}", but it could not be matched: {why}. Add the item number (e.g. "1. a") and send again; press send once more to give it to this desk only.', routeNoNumber: 'the reply has no item number', noNumber: 'There are {n} items and this reply names none, so the desk cannot tell which one it answers. Add the item numbers (e.g. "1. a 2. b") and send again; press send once more to send it as it is.', routeNoDesk: 'that desk is not online', ovHead: 'Projects', ovWrap: 'Wrap up', ovWrapSure: 'Wrap up?', ovWrapHint: 'Ask the lead to wrap up: take stock of tasks and MRs, hand off what is left, run a retrospective, dismiss the members; click twice to send', wrapText: 'Wrap up this project', ovDone: '{d}/{t} done', ovNoTasks: 'no tasks yet', ovPlanning: 'the lead is planning', ovAsks: 'For you to decide (click to answer)', ovDesk: 'At the computer', ovDeskHint: "From {who}'s to-dos: only you can do it, at the computer", ovAskHint: 'Open {who} to answer', ovStuckOthers: 'Stuck (waiting on others)', ovPlan: 'Plan: {d}/{t} done', ovDev: '⚠ {n} off-plan', ovFmt: '{n} format slips', todoHead: 'To-dos', todoAskHint: 'Something to tell or ask about this one: the reply box starts with its tag, and the page adds the item itself when you send', todoAskPrefix: '{r}: ', todoRef: 'T{n}', todoRefNote: '({r} is the to-do “{t}”)', todoMark: '✓ Done', todoMarkHint: 'Mark this one done: the desk is not woken; it drops the item with "✓ done" the next time you message it', todoUnmark: 'Undo', todoUnmarkHint: 'Unmark it (possible until the desk drops it)', todoAll: 'All {n} now', todoNone: 'Nothing on the list now', devPlan: 'Off the plan', devFmt: 'Format', ovDevHead: 'Off the rules (last 7 days, caught and reminded by Session Office)', devKind: { leadHandsOn: 'lead did it itself', leadSoloReply: 'lead answered at length without dispatching', todoDrift: 'to-do list out of step', memberQuiet: 'member went quiet', memberStopped: 'member stopped without reporting', selfVerify: 'builder tried to verify its own work' }, ovClear: 'nothing stuck', ovWaitYou: '{n} waiting on you', ovWait: ' (waiting on {w}, {d})', cxEmpty: 'Nothing asked yet. The bridge answers in the background with `codex exec`, read-only; answers are cleared after three days.',
       anForecast: '**Forecast**', anRank: '**Cost per session** (live ones)', anNoData: 'No usage history yet (the bridge records a reading every minute; give it a few minutes).', anNoDesk: 'No live sessions.',
@@ -1676,7 +1683,7 @@
   function drawTutor(a) {
     px(a.x - 12, a.y + 10, 24, 4, 'rgba(0,0,0,.18)');
     drawSprite(TUTOR_SHEET, 'down', 1, a.x, a.y + 12);
-    nameTag(a.x, a.y - 48, tt('tutor'), tutorBusy ? css('--wait') : css('--ok'));
+    nameTag(a.x, a.y - 48, wordUnseen() ? tt('tutor') + '・' + tt('wordTag') : tt('tutor'), tutorBusy ? css('--wait') : wordUnseen() ? css('--accent') : css('--ok'));
   }
   function codexRows() {
     if (!codex) return [];
@@ -2702,7 +2709,7 @@
   const tGo = document.getElementById('t-go'), tAsk = document.getElementById('t-ask'), tStop = document.getElementById('t-stop'), tCopy = document.getElementById('t-copy');
   let tutorCtl = null, tutorPairs = [], tutorTurns = [];
   const TUTOR_ROLE = 'You are the English tutor of a software engineer in Taiwan.';
-  function openTutor() { tutor.hidden = false; setTimeout(() => tText.focus(), 0); }
+  function openTutor() { tutor.hidden = false; markWordSeen(); renderWord(); makeWord(); setTimeout(() => tText.focus(), 0); }
   function closeTutor() { tutor.hidden = true; }
   document.getElementById('t-close').addEventListener('click', closeTutor);
   document.getElementById('t-back').addEventListener('click', closeTutor);
@@ -2729,6 +2736,69 @@
     finally { tutorBusy = false; tutorCtl = null; tGo.disabled = tAsk.disabled = false; tStop.hidden = true; }
   }
   tStop.addEventListener('click', () => tutorCtl?.abort());
+  // ---- word of the day (2026-12-08): one English word a day, picked when the tutor is first opened that day ----
+  // The words already shown stay in the collection `words`; the page checks new picks against them itself,
+  // so the prompt never carries that history and stays the same size however long it runs.
+  const WORD_TOPICS = ['code review comments', 'stand-up updates', 'incident reports', 'design docs', 'estimates and deadlines', 'emails to other teams', 'API and data naming', 'testing and QA', 'deploys and releases', 'meetings and disagreements', 'asking for help', 'commit and MR messages'];
+  const todayKey = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const todayWord = () => wordsDocs?.find(w => w.date === todayKey()) || null;
+  function wordUnseen() {
+    if (officeCfg?.tutor === false) return false;
+    try { return localStorage.getItem('wordSeen') !== todayKey(); } catch (e) { return false; }
+  }
+  function markWordSeen() { try { localStorage.setItem('wordSeen', todayKey()); } catch (e) {} }
+  function renderWord() {
+    const box = document.getElementById('t-word'), w = todayWord();
+    const key = JSON.stringify([w, wordsDocs?.length, wordMaking]);
+    if (box.dataset.src === key) return;
+    box.dataset.src = key; box.replaceChildren();
+    const line = (cls, text) => { const el = document.createElement('div'); el.className = cls; el.textContent = text; box.append(el); return el; };
+    line('wh', tt('wordHead'));
+    if (w) {
+      line('ww', w.w); line('wm', w.m);
+      if (w.e) line('we', tt('wordEx') + w.e);
+      if (w.x) line('wx', tt('wordMiss') + w.x);
+    } else line('wm', wordMaking ? tt('wordMaking') : tt('wordNone'));
+    const past = (wordsDocs || []).filter(x => x.date !== todayKey());
+    if (past.length) {
+      const det = document.createElement('details'), sum = document.createElement('summary'), ul = document.createElement('ul');
+      sum.textContent = tt('wordPast', { n: past.length });
+      for (const x of past.slice(0, 60)) { const li = document.createElement('li'); li.textContent = `${x.date.slice(5)} ${x.w}：${x.m}`; ul.append(li); }
+      det.append(sum, ul); box.append(det);
+    }
+    box.hidden = false;
+  }
+  let wordMaking = false;
+  async function makeWord() {
+    if (wordMaking || tutorBusy || !wordsDocs || todayWord() || !canWrite) return;
+    const sample = await getSample();
+    if (!sample) return;
+    const seen = new Set(wordsDocs.map(x => String(x.w).trim().toLowerCase()));
+    const doy = Math.floor((Date.now() - new Date(new Date().getFullYear(), 0, 0)) / 86_400_000);
+    const topic = WORD_TOPICS[doy % WORD_TOPICS.length];
+    wordMaking = true; renderWord();
+    try {
+      let rejected = [];
+      for (let round = 0; round < 2; round++) {
+        const prompt = [
+          TUTOR_ROLE + ` Suggest 8 English words or short phrases that engineers in Taiwan often misuse, mistranslate, or do not know, and would use in ${topic}.`,
+          '- Prefer everyday work English over rare words; no programming keywords.',
+          rejected.length ? `- Not any of these: ${rejected.join(', ')}.` : '',
+          'Reply with one JSON object per line and nothing else: {"w": "<word or phrase>", "m": "<meaning in Traditional Chinese as used in Taiwan>", "e": "<one short English example sentence from that kind of work>", "x": "<a common misuse by Taiwanese engineers, in Traditional Chinese, or empty>"}',
+        ].filter(Boolean).join('\n');
+        const { text } = await sample([{ role: 'user', content: prompt }], { cache: false });
+        const picks = text.split('\n').map(l => { try { return JSON.parse(l.trim().replace(/,$/, '')); } catch (e) { return null; } }).filter(o => o && typeof o.w === 'string' && o.w.trim() && typeof o.m === 'string');
+        const fresh = picks.find(o => !seen.has(o.w.trim().toLowerCase()));
+        if (fresh) {
+          if (todayWord()) return;   // someone else's page picked one meanwhile
+          await db.collection('words').doc(todayKey()).set({ w: fresh.w.trim(), m: fresh.m.trim(), e: String(fresh.e || '').trim(), x: String(fresh.x || '').trim(), topic, at: now() });
+          return;
+        }
+        rejected = picks.map(o => o.w.trim());
+      }
+    } catch (e) { console.warn('word of the day failed', e); }
+    finally { wordMaking = false; if (!tutor.hidden) renderWord(); }
+  }
   // the pencil turns the title into a field; the session runs /office name, then /rename
   // the project line: name, how it was decided, a pencil to set it by hand, and the desks in the same project
   let projectEditing = false;
@@ -3452,6 +3522,7 @@
     sub(d.collection('todos'), 'todos', snap => { todoDocs = new Map(snap.docs.filter(x => x.exists).map(x => [x.data().desk, x.data().items || []])); if (modalId) fillModal(); });
     sub(d.collection('deviations'), 'deviations', snap => { devDocs = new Map(snap.docs.filter(x => x.exists).map(x => [x.data().project, x.data()])); rosterDirty = true; });
     if (officeCfg?.codex !== false) sub(d.collection('codexAsks').orderBy('at', 'desc').limit(20), 'codex asks', snap => { cxAsks = snap.docs.filter(x => x.exists).map(x => ({ id: x.id, ...x.data() })); renderCodex(); });
+    if (officeCfg?.tutor !== false) sub(d.collection('words'), 'words', snap => { wordsDocs = snap.docs.filter(x => x.exists).map(x => ({ date: x.id, ...x.data() })).sort((a, b) => b.date.localeCompare(a.date)); if (!tutor.hidden) renderWord(); });
     sub(d.doc('meta/usage'), 'usage doc', snap => { usageDoc = snap.exists ? snap.data() : null; if (!analyst.hidden) renderAnalyst(); });
     sub(d.doc('meta/config'), 'config doc', snap => { officeCfg = snap.exists ? snap.data() : null; applyConfig(); });
     sub(d.doc('meta/bridge'), 'bridge heartbeat', snap => { bridgeSeenAt = snap.exists ? (snap.data().seenAt || 0) : 0; judgeBridge(); });

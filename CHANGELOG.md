@@ -98,6 +98,11 @@ under **Unreleased**.
 
 ### Added
 
+- The English tutor has a word of the day: a word engineers in Taiwan often
+  misuse, with meaning, an example and the usual mistake. Her name tag flags it
+  until you open her that day. Past words stay in the page's `words` collection
+  and new picks are checked against them on the page, so the request does not
+  grow over time.
 - Each of the user's to-dos (〔等你〕, 〔等你・電腦〕) on the page has a ✓ to
   tick it done, when the user or anyone else has taken care of it. The desk is
   not woken: at the next turn it runs (the user's message, a member's report,
