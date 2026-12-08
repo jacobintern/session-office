@@ -58,6 +58,18 @@ under **Unreleased**.
 
 ### Fixed
 
+- A lead waiting on its members (its report held) no longer shows 暫停 on the
+  page: nothing is running then, and pausing dropped the held report.
+- A user's message that quotes the office's `<session-office-context>` tag
+  (a pasted transcript) is no longer cut off there; only the block the office
+  appends at the very end is taken as the office's.
+- A reply like "a 1 b" is no longer read as an answer to item 1: a bare
+  "1 a" counts as an item number only in a reply that opens with one
+  (`install/test-answers.mjs`).
+- A teammate's message that reaches a desk through the office no longer shows
+  as a raw `<cross-session-message …>` tag on the task line, and when it lands
+  while the desk is still mid-turn, that turn's report keeps its own task
+  instead of being filed under the new message.
 - A turn that ends saying it waits on its own background work is no longer
   counted as an unread report: such lines piled up unseen while the desk sat
   at work, then showed all at once beside the real report. Once the hold's
@@ -86,6 +98,19 @@ under **Unreleased**.
 
 ### Added
 
+- Each of the user's to-dos (〔等你〕, 〔等你・電腦〕) on the page has a ✓ to
+  tick it done, when the user or anyone else has taken care of it. The desk is
+  not woken: at the next turn it runs (the user's message, a member's report,
+  an office notice), it is told which items were ticked and drops them with a
+  "✓ done" line. A tick can be undone until then, and ticked items leave the
+  "At the computer" list on the overview.
+- Next to that ✓, a 💬 starts the reply box with which to-do it is about, for
+  telling the desk something about it or asking it. Each to-do in the desk's
+  full list carries a short tag (待1, 待2…); the box holds only the tag, and
+  the page adds the item itself when the reply is sent.
+- Before listing a to-do whose state can be looked up (an MR merged, a
+  ticket's status, a job), a desk now looks it up and drops it as done if it
+  is.
 - A lead now hears when a member has gone quiet: busy, or waiting on a
   background job, with no report, card or task change for 10 minutes (and
   again at 60). The bridge drops a note in the lead's inbox once its own

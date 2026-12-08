@@ -296,6 +296,14 @@
   .todo { font-size: .9rem; line-height: 1.6; background: var(--bubble); color: var(--bubble-fg); border: 1px dashed var(--bubble-muted); border-radius: 6px; padding: 8px 16px 10px; overflow-wrap: anywhere; display: grid; gap: 2px; }
   .todo .dh { font-size: .8rem; font-weight: 700; letter-spacing: .06em; color: var(--bubble-muted); }
   .todo .report { background: none; padding: 0; border-radius: 0; }
+  .todo-all:empty { display: none; }
+  .todo-all .tall { font-weight: 700; margin-top: 4px; }
+  .todo-all .titem { display: flex; gap: 8px; align-items: flex-start; padding: 2px 0; }
+  .todo-all .titem span { flex: 1; min-width: 0; }
+  .todo-all .titem .tref { flex: none; font-weight: 600; color: var(--bubble-muted); }
+  .todo-all .titem.marked span { text-decoration: line-through; color: var(--bubble-muted); }
+  .todo-all .tdone { flex: none; font: inherit; font-size: .8rem; line-height: 1.4; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--bubble-muted); background: transparent; color: var(--bubble-fg); cursor: pointer; }
+  .todo-all .titem.marked .tdone { background: var(--bubble-muted); color: var(--bubble); }
   .hbubble .dh { font-size: 11px; font-weight: 700; color: var(--wait); margin-bottom: 2px; }
   .hicons { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
   .hicon { position: absolute; transform: translate(-50%, -100%); pointer-events: auto; font: 700 11px/1 var(--body); padding: 3px 5px; border: 0; border-radius: 999px; background: var(--bubble); color: var(--bubble-fg); box-shadow: 0 1px 0 rgba(0,0,0,.25); cursor: pointer; white-space: nowrap; }
@@ -430,7 +438,7 @@
         <div class="unread" id="m-unread" hidden></div>
         <div class="sh" id="m-report-h" hidden></div>
         <div class="report" id="m-report"></div>
-        <div class="todo" id="m-todo" hidden><div class="dh">待處理</div><div class="report" id="m-todo-body"></div></div>
+        <div class="todo" id="m-todo" hidden><div class="dh">待處理</div><div class="report" id="m-todo-body"></div><div class="todo-all" id="m-todo-all"></div></div>
         <div class="decide" id="m-decide" hidden><div class="dh">要你決定</div><div class="report" id="m-decide-body"></div></div>
         <div class="blocked" id="m-blocked" hidden></div>
         <div class="perm" id="m-perm" hidden><button type="button" id="m-perm-allow">允許</button><button type="button" class="ghost" id="m-perm-deny">拒絕</button><span class="perm-note" id="m-perm-note"></span></div>
@@ -595,7 +603,7 @@
       tutorOff: '這裡叫不到 Claude（要在 claude.ai 上開這個頁面）。', tutorDenied: '這個頁面沒有被允許使用 Claude。重新整理後再按一次，會再問你一次。',
       tutorRate: 'Claude 的用量或次數到上限了，等一下再試。', tutorFail: '沒有完成（{code}），可以再按一次。',
       analyst: '用量分析師', analystHint: '照最近的消耗速度預估額度，數字由橋接每分鐘記一次', analystPh: '問分析師，例如「哪個 session 最燒」「要不要先交接」（Enter 送出，Shift+Enter 換行）', analystAsk: '問分析師',
-      cxTitle: '問 Codex', cxHint: '唯讀：只查不改檔；在背景跑，答案會回到這裡', cxPh: '問 Codex，例如「這個 repo 的金流 callback 在哪裡處理」（Enter 送出，Shift+Enter 換行）', cxCwd: '資料夾', cxNew: '新對話', cxStop: '停止', cxPending: '排隊中…', cxRunning: 'Codex 查資料中…（{s}）', cxFailed: '失敗：{e}', cxCancelled: '已停止', cxCancelling: '停止中…', cxNewNext: '下一題會開新對話', cxFollow: '接續上一題（{cwd}）', cxFresh: '新對話（{cwd}）', cxNoBridge: '橋接沒在跑，問題會排隊到它回來', evGuard: '警衛', evTitle: '警衛：最近事件', evHint: '每個 session 的載入、收到指令、狀態和專案改變；完整紀錄在這台 Mac 的 ~/.claude/office/events.log', evFilter: '只看', evAll: '全部 session', evEmpty: '還沒有事件。橋接會把 ~/.claude/office/events.log 最近 100 筆同步到這裡。', evLoad: '重新載入：專案 {p}', evNoProject: '重新載入：沒有專案', evInstr: '收到指令「{x}」', evState: '{a} → {b}', evProject: '專案 {a} → {b}', evFailed: '指令沒送到：{x}', evNone: '（無）', evWake: '{b} 貼了新卡，叫醒 {a} 去讀', evTask: '任務 #{n}「{t}」→ {s}', evHire: '{a} 找了 {b}', evDismiss: '解散 {b}', routedNote: '（頁面已把第 {items} 題的回覆直接送到「{who}」，不用再轉達；成員約半分鐘內會收到，在那之前它說沒收到是正常的。）', routedText: '我在「{lead}」那桌回覆了要你執行的這題：\n題目：{q}\n我的回答：{a}', evForward: '把 {a} 沒交出去的問題轉給 {b}', evCtxWarn: '{a} 的對話用到 {p}%，通知 {b} 換人接手', routeMissed: '第 {items} 題的回覆要直接送到「{who}」，但對不上：{why}。補上題號（例如「1. a」）再送；再按一次送出就只交給這桌。', routeNoNumber: '回覆裡沒有題號', noNumber: '有 {n} 題，這個回覆沒寫題號，它分不出是哪一題。補上題號（例如「1. a 2. b」）再送；再按一次送出就照原樣送。', routeNoDesk: '那桌現在不在線上', ovHead: '專案', ovWrap: '收尾', ovWrapSure: '確定收尾？', ovWrapHint: '請組長收尾：盤點任務和 MR、沒做完的寫交接、回顧、解散成員；按兩下才會送出', wrapText: '收尾這個專案', ovDone: '{d}/{t} 完成', ovNoTasks: '還沒有任務', ovPlanning: '組長規劃中', ovAsks: '要你決定（點一下打開回覆）', ovDesk: '到電腦前再做', ovDeskHint: '{who} 的待處理：只有你本人在電腦前做得了', ovAskHint: '打開 {who} 回覆', ovStuckOthers: '卡住（等別人）', ovPlan: '計畫：{d}/{t} 達成', ovDev: '⚠ 偏離 {n} 次', ovFmt: '格式 {n} 次', todoHead: '待處理', todoAll: '目前全部 {n} 條', todoNone: '目前沒有待處理', devPlan: '沒照計畫', devFmt: '格式', ovDevHead: '偏離紀錄（近 7 天，Session Office 抓到並提醒過的）', devKind: { leadHandsOn: '組長自己動手', leadSoloReply: '組長長篇回覆沒派工', todoDrift: '待辦對不上', memberQuiet: '成員沒消息', memberStopped: '成員停下來沒回報', selfVerify: '實作者想自己驗收' }, ovClear: '沒卡', ovWaitYou: '等你 {n} 件', ovWait: '（等 {w}，{d}）', cxEmpty: '還沒問過。問題會交給橋接在背景用 `codex exec` 唯讀模式回答，三天後自動清掉。',
+      cxTitle: '問 Codex', cxHint: '唯讀：只查不改檔；在背景跑，答案會回到這裡', cxPh: '問 Codex，例如「這個 repo 的金流 callback 在哪裡處理」（Enter 送出，Shift+Enter 換行）', cxCwd: '資料夾', cxNew: '新對話', cxStop: '停止', cxPending: '排隊中…', cxRunning: 'Codex 查資料中…（{s}）', cxFailed: '失敗：{e}', cxCancelled: '已停止', cxCancelling: '停止中…', cxNewNext: '下一題會開新對話', cxFollow: '接續上一題（{cwd}）', cxFresh: '新對話（{cwd}）', cxNoBridge: '橋接沒在跑，問題會排隊到它回來', evGuard: '警衛', evTitle: '警衛：最近事件', evHint: '每個 session 的載入、收到指令、狀態和專案改變；完整紀錄在這台 Mac 的 ~/.claude/office/events.log', evFilter: '只看', evAll: '全部 session', evEmpty: '還沒有事件。橋接會把 ~/.claude/office/events.log 最近 100 筆同步到這裡。', evLoad: '重新載入：專案 {p}', evNoProject: '重新載入：沒有專案', evInstr: '收到指令「{x}」', evState: '{a} → {b}', evProject: '專案 {a} → {b}', evFailed: '指令沒送到：{x}', evNone: '（無）', evWake: '{b} 貼了新卡，叫醒 {a} 去讀', evTask: '任務 #{n}「{t}」→ {s}', evHire: '{a} 找了 {b}', evDismiss: '解散 {b}', routedNote: '（頁面已把第 {items} 題的回覆直接送到「{who}」，不用再轉達；成員約半分鐘內會收到，在那之前它說沒收到是正常的。）', routedText: '我在「{lead}」那桌回覆了要你執行的這題：\n題目：{q}\n我的回答：{a}', evForward: '把 {a} 沒交出去的問題轉給 {b}', evCtxWarn: '{a} 的對話用到 {p}%，通知 {b} 換人接手', routeMissed: '第 {items} 題的回覆要直接送到「{who}」，但對不上：{why}。補上題號（例如「1. a」）再送；再按一次送出就只交給這桌。', routeNoNumber: '回覆裡沒有題號', noNumber: '有 {n} 題，這個回覆沒寫題號，它分不出是哪一題。補上題號（例如「1. a 2. b」）再送；再按一次送出就照原樣送。', routeNoDesk: '那桌現在不在線上', ovHead: '專案', ovWrap: '收尾', ovWrapSure: '確定收尾？', ovWrapHint: '請組長收尾：盤點任務和 MR、沒做完的寫交接、回顧、解散成員；按兩下才會送出', wrapText: '收尾這個專案', ovDone: '{d}/{t} 完成', ovNoTasks: '還沒有任務', ovPlanning: '組長規劃中', ovAsks: '要你決定（點一下打開回覆）', ovDesk: '到電腦前再做', ovDeskHint: '{who} 的待處理：只有你本人在電腦前做得了', ovAskHint: '打開 {who} 回覆', ovStuckOthers: '卡住（等別人）', ovPlan: '計畫：{d}/{t} 達成', ovDev: '⚠ 偏離 {n} 次', ovFmt: '格式 {n} 次', todoHead: '待處理', todoAskHint: '要交代或請教這條：輸入框帶入它的代號，送出時頁面會把原文附給它', todoAskPrefix: '{r}：', todoRef: '待{n}', todoRefNote: '（{r} 是待處理「{t}」）', todoMark: '✓ 好了', todoMarkHint: '標記這條已處理：不會叫醒它，那桌下次收到你的訊息時會用「✓ 做完」移掉', todoUnmark: '取消', todoUnmarkHint: '取消標記（它還沒移掉之前都可以取消）', todoAll: '目前全部 {n} 條', todoNone: '目前沒有待處理', devPlan: '沒照計畫', devFmt: '格式', ovDevHead: '偏離紀錄（近 7 天，Session Office 抓到並提醒過的）', devKind: { leadHandsOn: '組長自己動手', leadSoloReply: '組長長篇回覆沒派工', todoDrift: '待辦對不上', memberQuiet: '成員沒消息', memberStopped: '成員停下來沒回報', selfVerify: '實作者想自己驗收' }, ovClear: '沒卡', ovWaitYou: '等你 {n} 件', ovWait: '（等 {w}，{d}）', cxEmpty: '還沒問過。問題會交給橋接在背景用 `codex exec` 唯讀模式回答，三天後自動清掉。',
       anForecast: '**額度預估**', anRank: '**各 session 花費**（還在線上的）', anNoData: '還沒有用量紀錄（橋接每分鐘記一次，剛開始要等幾分鐘）。', anNoDesk: '沒有在線上的 session。',
       anUsed: '- {label}：已用 {p}%', anResets: '（{when} 重置）', anAvg: '，這個週期平均每小時 +{a}%', anRecent: '（近 1 小時 +{r}%）', anEta: '，照平均速度 **{when} 用完**（比重置早 {early}）', anSafe: '，照平均速度撐得到重置，到時約 {q}%', anIdle: '，這個週期還沒在消耗', anFew: '，週期剛開始、先不預估', anResetNow: '- {label}：已重置',
       anCols: '| session | 花費 | context 剩 |\n|---|---:|---:|', anRole: '你是一位軟體工程師的 Claude 用量分析師。',
@@ -643,7 +651,7 @@
       tutorOff: 'Claude is not reachable here (open this page on claude.ai).', tutorDenied: 'This page is not allowed to use Claude. Reload and try again to be asked once more.',
       tutorRate: 'Claude’s usage or rate limit is reached; try again later.', tutorFail: 'Did not finish ({code}); try again.',
       analyst: 'Usage analyst', analystHint: 'Forecasts your limits from the recent burn rate; the bridge records a reading every minute', analystPh: 'Ask the analyst, e.g. “which session burns most”, “should I hand off now” (Enter sends, Shift+Enter for a new line)', analystAsk: 'Ask',
-      cxTitle: 'Ask Codex', cxHint: 'Read-only: it looks, it does not edit; runs in the background and answers here', cxPh: 'Ask Codex, e.g. “where does this repo handle the payment callback” (Enter sends, Shift+Enter for a new line)', cxCwd: 'Folder', cxNew: 'New chat', cxStop: 'Stop', cxPending: 'Queued…', cxRunning: 'Codex is looking… ({s})', cxFailed: 'Failed: {e}', cxCancelled: 'Stopped', cxCancelling: 'Stopping…', cxNewNext: 'The next question starts a new chat', cxFollow: 'Follows up ({cwd})', cxFresh: 'New chat ({cwd})', cxNoBridge: 'The bridge is not running; questions wait until it is back', evGuard: 'Guard', evTitle: 'Guard: recent events', evHint: "Each session's loads, instructions taken, state and project changes; the full log is ~/.claude/office/events.log on this Mac", evFilter: 'Show', evAll: 'All sessions', evEmpty: 'No events yet. The bridge copies the last 100 lines of ~/.claude/office/events.log here.', evLoad: 'Reloaded: project {p}', evNoProject: 'Reloaded: no project', evInstr: 'Took the instruction “{x}”', evState: '{a} → {b}', evProject: 'Project {a} → {b}', evFailed: 'Instruction not delivered: {x}', evNone: '(none)', evWake: '{b} posted a card; woke {a} to read it', evTask: 'Task #{n} “{t}” → {s}', evHire: '{a} hired {b}', evDismiss: 'Dismissed {b}', routedNote: '(The page sent the answer to item {items} straight to "{who}"; no need to relay it. It reaches the member within about half a minute, so a member that says it has nothing before then is not missing it.)', routedText: 'I answered this item for you to carry out, at "{lead}":\nQuestion: {q}\nMy answer: {a}', evForward: 'Forwarded the question {a} left to {b}', evCtxWarn: "{a}'s conversation is at {p}%; told {b} to hand it over", routeMissed: 'The answer to item {items} should go straight to "{who}", but it could not be matched: {why}. Add the item number (e.g. "1. a") and send again; press send once more to give it to this desk only.', routeNoNumber: 'the reply has no item number', noNumber: 'There are {n} items and this reply names none, so the desk cannot tell which one it answers. Add the item numbers (e.g. "1. a 2. b") and send again; press send once more to send it as it is.', routeNoDesk: 'that desk is not online', ovHead: 'Projects', ovWrap: 'Wrap up', ovWrapSure: 'Wrap up?', ovWrapHint: 'Ask the lead to wrap up: take stock of tasks and MRs, hand off what is left, run a retrospective, dismiss the members; click twice to send', wrapText: 'Wrap up this project', ovDone: '{d}/{t} done', ovNoTasks: 'no tasks yet', ovPlanning: 'the lead is planning', ovAsks: 'For you to decide (click to answer)', ovDesk: 'At the computer', ovDeskHint: "From {who}'s to-dos: only you can do it, at the computer", ovAskHint: 'Open {who} to answer', ovStuckOthers: 'Stuck (waiting on others)', ovPlan: 'Plan: {d}/{t} done', ovDev: '⚠ {n} off-plan', ovFmt: '{n} format slips', todoHead: 'To-dos', todoAll: 'All {n} now', todoNone: 'Nothing on the list now', devPlan: 'Off the plan', devFmt: 'Format', ovDevHead: 'Off the rules (last 7 days, caught and reminded by Session Office)', devKind: { leadHandsOn: 'lead did it itself', leadSoloReply: 'lead answered at length without dispatching', todoDrift: 'to-do list out of step', memberQuiet: 'member went quiet', memberStopped: 'member stopped without reporting', selfVerify: 'builder tried to verify its own work' }, ovClear: 'nothing stuck', ovWaitYou: '{n} waiting on you', ovWait: ' (waiting on {w}, {d})', cxEmpty: 'Nothing asked yet. The bridge answers in the background with `codex exec`, read-only; answers are cleared after three days.',
+      cxTitle: 'Ask Codex', cxHint: 'Read-only: it looks, it does not edit; runs in the background and answers here', cxPh: 'Ask Codex, e.g. “where does this repo handle the payment callback” (Enter sends, Shift+Enter for a new line)', cxCwd: 'Folder', cxNew: 'New chat', cxStop: 'Stop', cxPending: 'Queued…', cxRunning: 'Codex is looking… ({s})', cxFailed: 'Failed: {e}', cxCancelled: 'Stopped', cxCancelling: 'Stopping…', cxNewNext: 'The next question starts a new chat', cxFollow: 'Follows up ({cwd})', cxFresh: 'New chat ({cwd})', cxNoBridge: 'The bridge is not running; questions wait until it is back', evGuard: 'Guard', evTitle: 'Guard: recent events', evHint: "Each session's loads, instructions taken, state and project changes; the full log is ~/.claude/office/events.log on this Mac", evFilter: 'Show', evAll: 'All sessions', evEmpty: 'No events yet. The bridge copies the last 100 lines of ~/.claude/office/events.log here.', evLoad: 'Reloaded: project {p}', evNoProject: 'Reloaded: no project', evInstr: 'Took the instruction “{x}”', evState: '{a} → {b}', evProject: 'Project {a} → {b}', evFailed: 'Instruction not delivered: {x}', evNone: '(none)', evWake: '{b} posted a card; woke {a} to read it', evTask: 'Task #{n} “{t}” → {s}', evHire: '{a} hired {b}', evDismiss: 'Dismissed {b}', routedNote: '(The page sent the answer to item {items} straight to "{who}"; no need to relay it. It reaches the member within about half a minute, so a member that says it has nothing before then is not missing it.)', routedText: 'I answered this item for you to carry out, at "{lead}":\nQuestion: {q}\nMy answer: {a}', evForward: 'Forwarded the question {a} left to {b}', evCtxWarn: "{a}'s conversation is at {p}%; told {b} to hand it over", routeMissed: 'The answer to item {items} should go straight to "{who}", but it could not be matched: {why}. Add the item number (e.g. "1. a") and send again; press send once more to give it to this desk only.', routeNoNumber: 'the reply has no item number', noNumber: 'There are {n} items and this reply names none, so the desk cannot tell which one it answers. Add the item numbers (e.g. "1. a 2. b") and send again; press send once more to send it as it is.', routeNoDesk: 'that desk is not online', ovHead: 'Projects', ovWrap: 'Wrap up', ovWrapSure: 'Wrap up?', ovWrapHint: 'Ask the lead to wrap up: take stock of tasks and MRs, hand off what is left, run a retrospective, dismiss the members; click twice to send', wrapText: 'Wrap up this project', ovDone: '{d}/{t} done', ovNoTasks: 'no tasks yet', ovPlanning: 'the lead is planning', ovAsks: 'For you to decide (click to answer)', ovDesk: 'At the computer', ovDeskHint: "From {who}'s to-dos: only you can do it, at the computer", ovAskHint: 'Open {who} to answer', ovStuckOthers: 'Stuck (waiting on others)', ovPlan: 'Plan: {d}/{t} done', ovDev: '⚠ {n} off-plan', ovFmt: '{n} format slips', todoHead: 'To-dos', todoAskHint: 'Something to tell or ask about this one: the reply box starts with its tag, and the page adds the item itself when you send', todoAskPrefix: '{r}: ', todoRef: 'T{n}', todoRefNote: '({r} is the to-do “{t}”)', todoMark: '✓ Done', todoMarkHint: 'Mark this one done: the desk is not woken; it drops the item with "✓ done" the next time you message it', todoUnmark: 'Undo', todoUnmarkHint: 'Unmark it (possible until the desk drops it)', todoAll: 'All {n} now', todoNone: 'Nothing on the list now', devPlan: 'Off the plan', devFmt: 'Format', ovDevHead: 'Off the rules (last 7 days, caught and reminded by Session Office)', devKind: { leadHandsOn: 'lead did it itself', leadSoloReply: 'lead answered at length without dispatching', todoDrift: 'to-do list out of step', memberQuiet: 'member went quiet', memberStopped: 'member stopped without reporting', selfVerify: 'builder tried to verify its own work' }, ovClear: 'nothing stuck', ovWaitYou: '{n} waiting on you', ovWait: ' (waiting on {w}, {d})', cxEmpty: 'Nothing asked yet. The bridge answers in the background with `codex exec`, read-only; answers are cleared after three days.',
       anForecast: '**Forecast**', anRank: '**Cost per session** (live ones)', anNoData: 'No usage history yet (the bridge records a reading every minute; give it a few minutes).', anNoDesk: 'No live sessions.',
       anUsed: '- {label}: {p}% used', anResets: ' (resets {when})', anAvg: ', {a}% an hour on average this window', anRecent: ' (last hour: {r}%)', anEta: ', at the average rate runs out **at {when}** ({early} before the reset)', anSafe: ', at the average rate lasts until the reset at about {q}%', anIdle: ', nothing used this window yet', anFew: ', the window just started; no forecast yet', anResetNow: '- {label}: reset',
       anCols: '| session | cost | context left |\n|---|---:|---:|', anRole: 'You are the Claude usage analyst of a software engineer.',
@@ -1730,7 +1738,8 @@
       for (const d of ms) for (const l of String(d.report || '').split('\n')) {
         const m = /^\s*(?:[-*+]|\d+[.)])?\s*(?:\*\*)?(?:〔等你[・·‧]電腦〕|\[you, at the computer\])(?:\*\*)?\s*(.+)$/i.exec(l);
         const t = m && m[1].replace(/\*\*/g, '').trim();
-        if (t && !seenTodo.has(t)) { seenTodo.add(t); atDesk.push({ d, t }); }
+        const ticked = (Array.isArray(d.todoDone) ? d.todoDone : []).some(k => String(k).includes(t));
+        if (t && !ticked && !seenTodo.has(t)) { seenTodo.add(t); atDesk.push({ d, t }); }
       }
       return { name, items, stuck, asks, onYou, atDesk, done: items.filter(t => t.status === '完成').length, led: ms.some(d => d.role === 'lead'), lead: ms.find(d => d.role === 'lead') };
     }).sort((a, b) => (b.asks.length > 0) - (a.asks.length > 0) || (b.stuck.length > 0) - (a.stuck.length > 0) || (a.stuck[0]?.at ?? Infinity) - (b.stuck[0]?.at ?? Infinity) || a.name.localeCompare(b.name));
@@ -2041,6 +2050,7 @@
   }
 
   // ---- modal: the full report and the reply box ------------------------------
+  const todoRefs = {};
   const modal = document.getElementById('modal'), mReply = document.getElementById('m-reply'), mSend = document.getElementById('m-send');
   let modalId = null, lastFocus = null;
   let hoverId = null;   // the roster row under the pointer: its project's desks get a ring on the canvas
@@ -2057,6 +2067,58 @@
     if (modalId) drafts[modalId] = mReply.value;
     modalId = null; modalUnread = null; modal.hidden = true;
     if (lastFocus && lastFocus.focus) lastFocus.focus();
+  }
+  // the desk's whole to-do list, each item with a ✓ the person ticks when it is done (by them or anyone): written to the
+  // desk's document as todoDone, which the bridge hands to the desk at its next prompt; it does not wake the desk
+  function renderTodoAll(d, held) {
+    const el = document.getElementById('m-todo-all');
+    // a list, not a map: an update merges a map field, so an un-ticked item stayed in it
+    const marks = new Set(Array.isArray(d.todoDone) ? d.todoDone : []);
+    const key = JSON.stringify([held, [...marks]]);
+    if (el.dataset.src === key) return;
+    el.dataset.src = key; el.replaceChildren();
+    if (!held.length) return;
+    const h = document.createElement('div'); h.className = 'tall'; h.textContent = tt('todoAll', { n: held.length }); el.append(h);
+    todoRefs[d.id] = { ...(todoRefs[d.id] || {}), now: held };
+    held.forEach((item, i) => {
+      const on = marks.has(item), ref = tt('todoRef', { n: i + 1 });
+      const row = document.createElement('div'); row.className = 'titem' + (on ? ' marked' : '');
+      const t = document.createElement('span'); t.textContent = trMod(item.replace(/^\s*[-*]\s*/, ''));
+      const r = document.createElement('b'); r.className = 'tref'; r.textContent = ref;
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'tdone';
+      b.textContent = tt(on ? 'todoUnmark' : 'todoMark'); b.title = tt(on ? 'todoUnmarkHint' : 'todoMarkHint');
+      b.addEventListener('click', async () => {
+        const next = held.filter(k => k === item ? !on : marks.has(k));
+        const was = d.todoDone; d.todoDone = next; fillModal();
+        try { await db.doc('desks/' + d.id).update({ todoDone: next }); } catch (e) { d.todoDone = was; fillModal(); console.warn('to-do mark failed', e); }
+      });
+      // only the user's own items: a desk drops its own 〔我〕 items itself, and a ✓ on them read as asking the user to sign off
+      row.append(r, t);
+      if (/^\s*[-*]\s*(〔等你|\[you\b)/i.test(item)) {
+        // 💬: something to tell or ask about this item; the reply box starts with which item it is about (2026-12-08)
+        const c = document.createElement('button'); c.type = 'button'; c.className = 'tdone'; c.textContent = '💬'; c.title = tt('todoAskHint');
+        c.addEventListener('click', () => {
+          // the box holds the short tag only; the item itself is added on send (submit), pinned to what the user clicked
+          (todoRefs[d.id].picked ||= {})[ref] = item;
+          const prefix = tt('todoAskPrefix', { r: ref });
+          if (!mReply.value.startsWith(prefix)) mReply.value = prefix + (mReply.value ? '\n' + mReply.value : '');
+          mReply.dispatchEvent(new Event('input', { bubbles: true }));
+          mReply.focus(); mReply.setSelectionRange(prefix.length, prefix.length);
+        });
+        row.append(c, b);
+      }
+      el.append(row);
+    });
+  }
+  // 待N tags in a reply → the items they name, so the desk gets the item without the box holding its whole text (2026-12-08)
+  function todoRefNotes(id, reply) {
+    const refs = todoRefs[id]; if (!refs) return '';
+    const out = [];
+    for (const m of new Set(reply.match(new RegExp('(?<![A-Za-z])' + tt('todoRef', { n: '\\d+' }), 'g')) || [])) {
+      const n = Number(m.replace(/\D/g, '')), item = refs.picked?.[m] ?? refs.now?.[n - 1];
+      if (item) out.push(tt('todoRefNote', { r: m, t: item.replace(/^\s*[-*]\s*/, '') }));
+    }
+    return out.join('\n');
   }
   function renderReport(el, text) {
     if (el.dataset.src === text) return;
@@ -2189,9 +2251,11 @@
     const changes = todo.split('\n').filter(l => !/(其餘|共)\s*\d+\s*條|\d+\s*more\b/i.test(l)).join('\n').trim();
     document.getElementById('m-todo').hidden = !(todo || held?.length) || asking;
     if (todo || held?.length) {
-      const all = held ? (held.length ? `**${tt('todoAll', { n: held.length })}**\n${held.join('\n')}` : `_${tt('todoNone')}_`) : '';
-      renderReport(document.getElementById('m-todo-body'), [changes, all].filter(Boolean).join('\n\n') || todo);
-    }
+      const body = document.getElementById('m-todo-body');
+      const text = changes || (held ? (held.length ? '' : `_${tt('todoNone')}_`) : todo);
+      body.hidden = !text; renderReport(body, text);
+      renderTodoAll(d, held && held.length ? held : []);
+    } else document.getElementById('m-todo-all').replaceChildren();
     const open = openDecide(d);
     document.getElementById('m-decide').hidden = !open.decide || asking;
     document.querySelector('#m-decide .dh').textContent = open.left ? tt('decideLeft') : open.older ? tt('decideOlder', { ago: ago(open.at) }) : tt('decide');
@@ -2220,7 +2284,8 @@
     if (d.state !== 'working') delete pausingAt[d.id];
     // from the moment an instruction is sent (the pill already says working): then it cancels the instruction, or ends the round as it starts
     const queued = d.state !== 'working' && isPending(d);
-    pauseBtn.hidden = !((d.state === 'working' || queued) && !d.bg?.n && !sw && lv === 'live' && canWrite);   // waiting on background work: no round to stop
+    // waiting on background work or on members (a lead's held report): no round to stop, and 暫停 would drop the held report
+    pauseBtn.hidden = !((d.state === 'working' || queued) && !d.bg?.n && !d.held && !sw && lv === 'live' && canWrite);
     pauseBtn.disabled = !!pausingAt[d.id];
     pauseBtn.textContent = tt(pausingAt[d.id] ? 'pausing' : 'pause'); pauseBtn.title = tt(queued ? 'pauseQueued' : 'pauseHint');
     mReply.placeholder = st === 'reporting' ? tt('replyPh') : tt('taskPh');
@@ -2462,14 +2527,15 @@
       return;
     }
     const note = routes.length ? '\n\n' + tt('routedNote', { items: routes.map(r => r.n).join('、'), who: [...new Set(routes.map(r => r.name))].join('、') }) : '';
-    const ok = await send(modalId, mReply.value + (mReply.value.trim() ? note : ''), shots[modalId] || []);
+    const refNote = todoRefNotes(modalId, mReply.value);
+    const ok = await send(modalId, mReply.value + (refNote ? '\n\n' + refNote : '') + (mReply.value.trim() ? note : ''), shots[modalId] || []);
     // a desk holds one instruction at a time: answers bound for the same member go as one, or the last overwrites the rest
     if (ok) {
       const byDesk = new Map();
       for (const r of routes) byDesk.set(r.id, [...(byDesk.get(r.id) || []), r.text]);
       for (const [id, texts] of byDesk) await instruct(id, texts.join('\n\n'));
     }
-    if (ok) { routeWarn.hidden = true; delete routeWarn.dataset.for; mReply.value = ''; delete shots[modalId]; delete fileNotes[modalId]; renderShots(); closeModal(); }
+    if (ok) { if (todoRefs[modalId]) delete todoRefs[modalId].picked; routeWarn.hidden = true; delete routeWarn.dataset.for; mReply.value = ''; delete shots[modalId]; delete fileNotes[modalId]; renderShots(); closeModal(); }
   });
 
   // A decision a member will carry out ends its question line with "→ <desk name>": the viewer's answer to it also goes
@@ -2496,7 +2562,9 @@
     const answers = new Map();
     // an item number is one or two digits followed by ".", "、" or ")" (not "1.5"), or by a space and an option letter ("1 a"):
     // a bare number ("29 號了", "等 5 分鐘") is part of the answer. The mod reads numbers the same way (ITEM_NUMBER_RE).
-    for (const m of reply.matchAll(/(?:^|\s)(\d{1,2})(?:\s*[.、)](?!\d)|\s+(?=[(（]?[a-z][)）]?(?:$|[\s，,。.;；:：、])))\s*(\S[\s\S]*?)(?=\s\d{1,2}(?:\s*[.、)](?!\d)|\s+[(（]?[a-z][)）]?(?:$|[\s，,。.;；:：、]))|$)/gi)) answers.set(m[1], m[2].trim());
+    // a bare "1 a" counts only in a reply that opens with an item number: in "a 1 b" the 1 is part of the answer (the mod: itemNumbers)
+    const bare = /^\s*\d{1,2}(?:\s*[.、)](?!\d)|\s+[(（]?[a-z][)）]?(?:$|[\s，,。.;；:：、]))/i.test(reply);
+    for (const m of reply.matchAll(/(?:^|\s)(\d{1,2})(?:\s*[.、)](?!\d)|\s+(?=[(（]?[a-z][)）]?(?:$|[\s，,。.;；:：、])))\s*(\S[\s\S]*?)(?=\s\d{1,2}(?:\s*[.、)](?!\d)|\s+[(（]?[a-z][)）]?(?:$|[\s，,。.;；:：、]))|$)/gi)) if (bare || /^\s*\d{1,2}\s*[.、)]/.test(m[0])) answers.set(m[1], m[2].trim());
     // one question needs no number, but only an answer that opens with one of its options ("a", "(b) 但…") is one:
     // anything else ("你怎麼跑出來了?") is said to the desk, not passed on as a decision
     const lone = items.size === 1 ? [...items.values()][0] : null;

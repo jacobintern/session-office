@@ -432,6 +432,9 @@ const ALL_RECOMMENDED_RE = /^\s*(全部|都|全)?\s*(照|按照|案照|按|依|�
 const ITEM_NUMBER_RE = /(?:^|\s)(\d{1,2})(?:\s*[.、)](?!\d)|\s+(?=[(（]?[a-z][)）]?(?:$|[\s，,。.;；:：、])))\s*\S/gi
 const OPTION_FIRST_RE = /^\s*[(（]?[a-z][)）]?(?=$|[\s，,。.;；:：、])/i
 const MISNUMBERED_RE = /^\s*\d{1,2}\s*[.、]\s*[(（]?[a-z][)）]?(?=$|[\s，,。.;；:：、])/i
+// a bare "1 a" (no ".") is an item number only in a reply that opens with one: in "a 1 b" the 1 is part of the answer
+const OPENS_NUMBERED_RE = /^\s*\d{1,2}(?:\s*[.、)](?!\d)|\s+[(（]?[a-z][)）]?(?:$|[\s，,。.;；:：、]))/i
+const itemNumbers = (reply: string) => { const bare = OPENS_NUMBERED_RE.test(reply); return [...reply.matchAll(ITEM_NUMBER_RE)].filter(a => bare || /^\s*\d{1,2}\s*[.、)]/.test(a[0])).map(a => a[1]!) }
 function questionsLeft(report: string, reply: string | null): string | null {
   const section = decideSection(report)
   if (!section || NONE_LEFT_RE.test(section)) return null
@@ -446,7 +449,7 @@ function questionsLeft(report: string, reply: string | null): string | null {
   if (reply !== null && ALL_RECOMMENDED_RE.test(reply)) return null
   const answered = new Set<string>()
   if (reply !== null) {
-    for (const a of reply.matchAll(ITEM_NUMBER_RE)) answered.add(a[1]!)
+    for (const n of itemNumbers(reply)) answered.add(n)
     // a lone question takes an answer that opens with an option letter ("a", "(b) 但…", "a 但等 5 分鐘") or with another
     // number and a letter ("1. a" to item 27), as the page does (routeAnswers)
     if (items.length === 1 && (OPTION_FIRST_RE.test(reply) || MISNUMBERED_RE.test(reply))) { answered.clear(); answered.add(items[0]!.n) }
@@ -732,7 +735,11 @@ async function takeInstruction($: EngineInterface) {
     // desk kept showing them as unanswered under the report that came after
     const left = wokeBy === null && me?.asked ? questionsLeft(me.asked.report, instruction) : undefined
     const settled = left === undefined ? {} : { asked: left ? { report: left, at: Date.now(), left: true } : null }
-    patch($, wokeBy !== null ? { state: 'working', activity: `讀公佈欄：${wokeBy} 的新卡` } : { state: 'working', activity: '收到辦公室的指令', ...settled, ...(answer ? {} : { task: firstLine(instruction, 80) }) })
+    // a teammate's message reads as "<name>：<first line>", as turn.start writes it, never the raw tag; while a turn still
+    // runs, turn.start sets it instead: that turn's report would otherwise be filed under this message (2026-12-08)
+    const mate = teammateOf(instruction)
+    const task = mate ? `${mate.name}：${firstLine(mate.body, 70)}` : firstLine(instruction, 80)
+    patch($, wokeBy !== null ? { state: 'working', activity: `讀公佈欄：${wokeBy} 的新卡` } : { state: 'working', activity: '收到辦公室的指令', ...settled, ...(answer || runningTurn ? {} : { task }) })
     await deliver($, { at, text: instruction, tries: 0, sentAt: 0 })
   } catch (error) {
     report($, `instruction from the office could not be run: ${String(error)}`)
@@ -843,7 +850,11 @@ let pendingInstruction: { at: number; text: string; tries: number; sentAt: numbe
 // the person's words in a marked block that turn.start cuts off before reading the text.
 const OFFICE_CTX_OPEN = '\n\n<session-office-context>'
 const OFFICE_CTX_CLOSE = '\n</session-office-context>'
-const ownWords = (text: string) => { const i = (text ?? '').indexOf(OFFICE_CTX_OPEN); return i < 0 ? text : text.slice(0, i) }
+// the block the office appends sits at the very end and opens with its own header line: the user's own text may quote
+// the tag (a pasted transcript), which must neither be cut off nor taken for the office's block
+const OFFICE_CTX_HEAD = `${OFFICE_CTX_OPEN}\n（Session Office 附上的規則與提醒，不是使用者寫的）`
+const hasOfficeCtx = (text: string) => (text ?? '').trimEnd().endsWith(OFFICE_CTX_CLOSE.trim()) && (text ?? '').lastIndexOf(OFFICE_CTX_HEAD) >= 0
+const ownWords = (text: string) => (hasOfficeCtx(text) ? text.slice(0, text.lastIndexOf(OFFICE_CTX_HEAD)) : text)
 const DELIVERY_WAIT_MS = 15_000
 
 async function deliver($: EngineInterface, p: { at: number; text: string; tries: number; sentAt: number }) {
@@ -852,7 +863,7 @@ async function deliver($: EngineInterface, p: { at: number; text: string; tries:
   let reason = ''
   try {
     const context = await turnContext($, p.text, []).catch(() => [] as string[])
-    const text = context.length ? `${p.text}${OFFICE_CTX_OPEN}\n（Session Office 附上的規則與提醒，不是使用者寫的）\n${context.join('\n\n')}${OFFICE_CTX_CLOSE}` : p.text
+    const text = context.length ? `${p.text}${OFFICE_CTX_HEAD}\n${context.join('\n\n')}${OFFICE_CTX_CLOSE}` : p.text
     const r = await $.prompt.submit({ text, asUser: true })
     if (r.drop !== undefined) reason = r.drop || 'refused'
   } catch (error) { reason = String(error) }
@@ -1735,6 +1746,18 @@ const TODO_REST = (n: string) => (cfg.language === 'en' ? `${n} more unchanged` 
 const todoPath = (id: string) => `${officeDir}/todos/${id}.md`
 const todoSnapPath = (id: string) => `${officeDir}/todos/${id}.before.json`   // the file when the running turn's prompt came in
 const todoDriftPath = (id: string) => `${officeDir}/todos/${id}.drift.txt`    // what to tell the desk at its next prompt
+// items the user ticked as done on the page (a list of item lines), copied from the desk's document by the bridge (2026-12-08:
+// "待處理要怎麼讓 agent 知道其實已經處理了，或是我處理好了")
+const todoMarksPath = (id: string) => `${officeDir}/todos/${id}.marks.json`
+const marksWritten: Record<string, string> = {}
+async function todoMarked($: EngineInterface, id: string, held: string[]): Promise<string[]> {
+  // a list: a map field would be merged on update, so an item un-ticked on the page never left it
+  let marks: unknown = []
+  try { marks = JSON.parse(await $.fs.read(todoMarksPath(id))) } catch { return [] }
+  const keys = new Set((Array.isArray(marks) ? marks : []).filter((k): k is string => typeof k === 'string').map(k => k.trim()))
+  return held.filter(l => keys.has(l.trim()))
+}
+const TODO_MARKED_CONTEXT = (items: string[]) => `# Marked done by the user (Session Office)\nThe user ticked these to-dos as done on the page:\n${items.join('\n')}\nTake their word for it: remove them from the file and list each in this reply's \`## ${TODO_HEADING()}\` as \`${TODO_DONE()}<item>\`, whatever else the reply is about.`
 // the snapshot of the running turn: in memory, or in its file after a reload; null when no turn of the person's is checked
 async function todoSnapshot($: EngineInterface, id: string): Promise<string[] | null> {
   if (todoBefore !== null) return todoBefore
@@ -1787,7 +1810,7 @@ function todoCheck(before: string[], after: string[], reply: string, file: strin
   return notes.length ? `# Your to-do file and your last reply disagree (Session Office)\n${notes.join('\n')}` : ''
 }
 const TODO_TAG = (k: 'you' | 'me' | 'no') => (cfg.language === 'en' ? { you: '[you]', me: '[me]', no: '[not doing]' }[k] : { you: '〔等你〕', me: '〔我〕', no: '〔不做〕' }[k])
-const REPORT_FORMAT = (todoFile: string) => `# Report format (Session Office)\nReport once the work is all in. While your own background command or subagent still runs, the turn is not a report: end it with one line saying what you are waiting for, with no \`## ${DECIDE_HEADING()}\` and no to-do list, and write the one report when it is back. Ask earlier only a question the remaining work cannot go on without, and answer what the user just asked you now. When a reply has anything the user must decide or answer now, collect all of it in a final section headed exactly \`## ${DECIDE_HEADING()}\`: a numbered list (\`1.\` \`2.\` \`3.\`, never \`-\` bullets), one item per number: the question alone on the numbered line, then each option on its own indented sub-bullet labelled (a) (b) (c), with your recommendation marked by （建議） at the end of that option rather than as a separate sentence; at most 5 items, so the user can answer by number with a letter or free text ("1. a 2. <a sentence>"). Only the numbered items need a reply; anything the user must do but cannot answer yet (waiting on a review or someone else) stays out of this section, as a to-do the user need not reply to. Something the user must do in person at the computer (run a command in a terminal, store a keychain entry, press a trust or permission prompt, paste into a file) is not a question either: list it as a to-do tagged ${TODO_AT_COMPUTER()}, so on a phone it is told apart from what they can answer anywhere. An item the user skips is still open: list it again at the next wrap-up, do not chase it. When a reply wraps up a piece of work, put the to-do changes under a heading exactly \`## ${TODO_HEADING()}\`, after the rest of the reply and before \`## ${DECIDE_HEADING()}\` when there is one (not numbered; nothing in them needs a reply). The full list lives in ${todoFile}, one \`- \` line per item, tagged by who acts: ${TODO_TAG('you')} the user, but not answerable now; ${TODO_AT_COMPUTER()} the user, in person at the computer, saying why you cannot do it yourself; ${TODO_TAG('me')} you, saying what it waits for (what you can do now, do before wrapping up). Only these tags; ${TODO_TAG('no')} is never kept in the file. Bring the file up to date at each wrap-up (when an item's state changes, keep its opening words and add the new state after them: the file is matched on them), and in the reply list only what changed: a new item, one whose state changed, \`${TODO_DONE()}<item>\` for one done, \`${TODO_TAG('no')}<item>: <why>\` for one dropped; then one line ${TODO_REST('N')}, N being the items left in the file that the reply did not list. An item leaves the file only with such a done or dropped line in that reply. Keep out of the file and the reply: a standing rule or condition; what the user already answered under \`## ${DECIDE_HEADING()}\` (do not repeat their choice as ${TODO_TAG('no')}); a wait on someone outside the team (a reply, a review) after the reply that first lists it, saying who will report back (it stays in the file). With nothing in the file and nothing changed, say so in one line. Do not leave such questions in the conclusion or the details, and put nothing after this section. Leave the heading out when there is nothing to decide. The Session Office page finds these headings to show the to-dos and the decisions as blocks of their own.`
+const REPORT_FORMAT = (todoFile: string) => `# Report format (Session Office)\nReport once the work is all in. While your own background command or subagent still runs, the turn is not a report: end it with one line saying what you are waiting for, with no \`## ${DECIDE_HEADING()}\` and no to-do list, and write the one report when it is back. Ask earlier only a question the remaining work cannot go on without, and answer what the user just asked you now. When a reply has anything the user must decide or answer now, collect all of it in a final section headed exactly \`## ${DECIDE_HEADING()}\`: a numbered list (\`1.\` \`2.\` \`3.\`, never \`-\` bullets), one item per number: the question alone on the numbered line, then each option on its own indented sub-bullet labelled (a) (b) (c), with your recommendation marked by （建議） at the end of that option rather than as a separate sentence; at most 5 items, so the user can answer by number with a letter or free text ("1. a 2. <a sentence>"). Only the numbered items need a reply; anything the user must do but cannot answer yet (waiting on a review or someone else) stays out of this section, as a to-do the user need not reply to. Something the user must do in person at the computer (run a command in a terminal, store a keychain entry, press a trust or permission prompt, paste into a file) is not a question either: list it as a to-do tagged ${TODO_AT_COMPUTER()}, so on a phone it is told apart from what they can answer anywhere. An item the user skips is still open: list it again at the next wrap-up, do not chase it. When a reply wraps up a piece of work, put the to-do changes under a heading exactly \`## ${TODO_HEADING()}\`, after the rest of the reply and before \`## ${DECIDE_HEADING()}\` when there is one (not numbered; nothing in them needs a reply). The full list lives in ${todoFile}, one \`- \` line per item, tagged by who acts: ${TODO_TAG('you')} the user, but not answerable now; ${TODO_AT_COMPUTER()} the user, in person at the computer, saying why you cannot do it yourself; ${TODO_TAG('me')} you, saying what it waits for (what you can do now, do before wrapping up). Before you list an item still open whose state you can look up (an MR merged, a ticket's status, a job or a branch there), look it up; if it is done, by the user or anyone else, it is done: list it as \`${TODO_DONE()}<item>\`. Only these tags; ${TODO_TAG('no')} is never kept in the file. Bring the file up to date at each wrap-up (when an item's state changes, keep its opening words and add the new state after them: the file is matched on them), and in the reply list only what changed: a new item, one whose state changed, \`${TODO_DONE()}<item>\` for one done, \`${TODO_TAG('no')}<item>: <why>\` for one dropped; then one line ${TODO_REST('N')}, N being the items left in the file that the reply did not list. An item leaves the file only with such a done or dropped line in that reply. Keep out of the file and the reply: a standing rule or condition; what the user already answered under \`## ${DECIDE_HEADING()}\` (do not repeat their choice as ${TODO_TAG('no')}); a wait on someone outside the team (a reply, a review) after the reply that first lists it, saying who will report back (it stays in the file). With nothing in the file and nothing changed, say so in one line. Do not leave such questions in the conclusion or the details, and put nothing after this section. Leave the heading out when there is nothing to decide. The Session Office page finds these headings to show the to-dos and the decisions as blocks of their own.`
 
 // Codex: every Codex call logs the account's limits in its rollout file
 // (~/.codex/sessions/**/rollout-*.jsonl, a token_count event). The bridge
@@ -2165,6 +2188,8 @@ async function bridgeTick($: EngineInterface) {
         await $.fs.write(inboxPath(id), JSON.stringify({ instruction: text, instructionAt: at }))
         inboxWritten[id] = at
       }
+      const marks = Array.isArray(doc.data.todoDone) ? JSON.stringify(doc.data.todoDone) : '[]'
+      if (marksWritten[id] !== marks) { await $.fs.write(todoMarksPath(id), marks).then(() => { marksWritten[id] = marks }).catch(() => {}) }
       // 允許 / 拒絕 pressed on the page: hand it to the settings hook waiting on that request
       const answer = doc.data.permAnswer, answerAt = doc.data.permAnswerAt, perm = files.get(id)?.perm
       if ((answer === 'allow' || answer === 'deny') && typeof answerAt === 'number' && permRelayed[id] !== answerAt && perm && doc.data.permFor === perm.at) {
@@ -2326,6 +2351,12 @@ async function turnContext($: EngineInterface, text: string, base: string[]): Pr
     else todoBefore = running
     if (held.length) context.push(`# Your to-do file (Session Office)\n${todoPath(me.id)} holds ${held.length} open items:\n${held.join('\n')}`)
   }
+  // ticked items reach the desk at whatever turn it runs next (a member's report, an office notice, a background
+  // result), not only the user's next message, so it stops listing them meanwhile; the tick itself wakes nobody
+  if (me && !memberErrand) {
+    const marked = await todoMarked($, me.id, todoItems(await $.fs.read(todoPath(me.id)).catch(() => '')))
+    if (marked.length) context.push(TODO_MARKED_CONTEXT(marked))
+  }
   if (me && (me.id !== shownFor || (await lastCompactAt($)) > shownSince)) { boardShown = roleShown = ''; shownFor = me.id; shownSince = Date.now() }
   if (me) {
     try {
@@ -2392,7 +2423,7 @@ export const register: Register = on => {
   on('prompt.submit', async ($, e, next) => {
     seen('prompt.submit')
     if (e.turnId && runningTurn) lateInputAt = Date.now()
-    if ((e.text ?? '').includes(OFFICE_CTX_OPEN)) return next(e)   // a page instruction carries its own (deliver)
+    if (hasOfficeCtx(e.text ?? '')) return next(e)   // a page instruction carries its own (deliver)
     return next({ ...e, context: await turnContext($, e.text ?? '', [...(e.context ?? [])]) })
   })
   on('session.start', async ($, e, next) => {
@@ -2834,7 +2865,7 @@ export const register: Register = on => {
   })
 
   on('turn.start', async ($, original, next) => {
-    const e = original.text?.includes(OFFICE_CTX_OPEN) ? { ...original, text: ownWords(original.text) } : original
+    const e = hasOfficeCtx(original.text ?? '') ? { ...original, text: ownWords(original.text) } : original
     if (e.agentId === undefined) seen('turn.start')
     const mate = e.agentId === undefined ? teammateOf(e.text) : null
     let stopNow = false
