@@ -9,6 +9,12 @@ under **Unreleased**.
 
 ### Changed
 
+- The decisions section (`## 要你決定`) now holds only choices the user must
+  make (between options, an approval). A plain question for a fact or the
+  state of things goes in the last sentence of the reply's body, and sources
+  and links sit in the body next to what they back, not as a list at the end:
+  a question like "which printer model?" read as a pending decision, and a
+  closing source list showed up in the decisions block.
 - The project board keeps only the lead's status card (and the user's): members
   keep their progress in their tasks and can no longer post, no card wakes
   anyone, and a desk's prompt carries only those cards. Members' cards repeated
