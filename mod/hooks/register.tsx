@@ -518,9 +518,13 @@ async function checkBackground($: EngineInterface, turnAt: number) {
   const NAMES: Record<string, string> = { subagent: '子代理', shell: '背景指令', workflow: 'workflow', monitor: '監看' }
   const named = [...new Set(kinds.map(k => NAMES[k] ?? k))]
   const activity = first.desc ? `等背景：${firstLine(first.desc, 80)}${items.length > 1 ? ` ＋${items.length - 1}` : ''}` : `等 ${kinds.length} 個背景工作（${named.join('、')}）`
-  patch($, { state: 'working', activity, bg: { n: items.length, kinds: [...new Set(kinds)], ...(first.desc ? { first: { desc: firstLine(first.desc, 120), since: first.since! } } : {}) } })
+  // the held turn is a "waiting for…" line, not a report: it is not counted unread (2026-12-08: four such lines piled
+  // up unseen while the desk sat at work, then showed as 4 unread with the real report)
+  const unread = (h: NonNullable<Desk['history']>[number]) => h.at === turnAt
+  patch($, { state: 'working', activity, history: (me.history ?? []).map(h => (unread(h) ? { ...h, toYou: false } : h)), bg: { n: items.length, kinds: [...new Set(kinds)], ...(first.desc ? { first: { desc: firstLine(first.desc, 120), since: first.since! } } : {}) } })
   if (wasReporting) $.clock.after(BG_HOLD_MAX_MS, () => {
-    if (me && !runningTurn && me.reportedAt === turnAt && me.state === 'working' && me.bg) { patch($, { state: 'reporting', activity: '等你回覆', bg: null }); void saveDesk($) }
+    // let go after the cap: it is the report after all, and unread again
+    if (me && !runningTurn && me.reportedAt === turnAt && me.state === 'working' && me.bg) { patch($, { state: 'reporting', activity: '等你回覆', bg: null, history: (me.history ?? []).map(h => (h.at === turnAt ? (({ toYou: _t, ...rest }) => rest)(h) : h)) }); void saveDesk($) }
   })
 }
 const BG_HOLD_MAX_MS = 10 * 60_000
@@ -1004,14 +1008,6 @@ const boardId = (project: string) => 'b' + fnv(project)
 let jiraParent: Record<string, string> = {}
 const rootOf = (project: string | null | undefined) => project ? (jiraParent[project] ?? project) : null
 const boardsWritten: Record<string, string> = {}
-// A card the lead (or the user) posts wakes the members of that project who sit idle, so they read it now and not
-// at their next turn; a member's card waits for the others' next turn. A card posted in a woken turn wakes nobody,
-// and a member is woken at most once every few minutes.
-const BOARD_WAKE_MIN_MS = 3 * 60 * 1000
-const boardWokeAt: Record<string, number> = {}
-// the newest card the user posted from the page on each board, as last seen: a newer one wakes the members too
-// (the first round a team is seen only sets its mark, so a restart does not wake anyone)
-const userCardSeen: Record<string, number> = {}
 const BOARD_WAKE_RE = /^<board-wake\b[^>]*\bfrom-name="([^"]*)"[^>]*>/
 const boardWakeOf = (text: string) => BOARD_WAKE_RE.exec(text ?? '')?.[1] ?? null
 const BOARD_WAKE_CONTEXT = (by: string) => `# Why this turn started (Session Office)\nNo one asked you anything: "${by}" posted a new card on your project's board (shown above), and you were idle. Read it. If it changes your work (a shared file, an interface, an order of work, something you were waiting on), act on it or tell that teammate with SendMessage; if it does not concern you, end with one short line. This turn is not reported to the user; only a \`## ${DECIDE_HEADING()}\` section calls them over. A card you post now wakes no one.`
@@ -1038,7 +1034,7 @@ const LEAD_CONTEXT = (project: string, cap: number) => `# Your role (Session Off
 You lead this project's team: you plan, give out the work and collect it, and keep your context for the whole picture. Your own tools are the office tools, SendMessage, your handoff file and your board card. Everything else is a member's: reading records (code, the tracker, data), running commands or queries, working out a scope, analysing or reviewing, drafting, posting comments, changing statuses, editing files. Your own look is your handoff file, the board and the task list; anything past that, the look before the plan included, goes to a 查證 member. When no member is free, give it to one who is or hire one; doing it yourself because it looks quick is how a lead loses the thread, and while your turn runs the user cannot give you anything new (it waits until the turn ends) though members sit idle. So when the user approves work or asks for an analysis or a review, that turn only gives it out (hire or SendMessage) and ends with a line or two on who has it and when you expect it back; you put the result together when the member reports.
 1. Plan with the user first, and plan it whole. Have a 查證 member look before you plan (read-only: where the work is tracked, what has been made so far with every comment on it, and the results of any automated checks), then the plan states: what "done" is for the whole project; every piece of work in it and where each lives, and what is out of it; the order and what waits on what; the people outside the team it touches (reviewers, others working on the same material); and what you will decide yourself versus bring to the user. Ask everything the plan needs from the user now, in one go. Break the goal into tasks with the office \`task\` tool, written the way its description says. Report the plan and ask for approval under \`## ${DECIDE_HEADING()}\`. Hire no one but that 查證 member, and hand out no other work, until the user approves it; work outside the approved plan, or more than ${cap} members, goes back to the user first.
 2. Hire with the office \`hire\` tool: a name, the folder, and the dispatch. Only one member changes the same files at a time. When the work lives in a git repo and two members must change it at once, each needs its own clone (\`clone: true\`): ask the user under \`## ${DECIDE_HEADING()}\` first and say which tab will wait at the trust prompt. A dispatch states the role, the scope (what to do and what not to touch), when it is done, and that the member reports back to you. Give more work to a member you already have with SendMessage. A message that only acknowledges or thanks needs no reply: answering it starts a loop.
-3. Members report to you with SendMessage and on the board: done (with evidence), stuck, or a decision for the user. Your to-do file holds only what the user must do (${TODO_TAG('you')}, ${TODO_AT_COMPUTER()}); the team's work and how far it got, a wait on someone outside the team included, live on the task list, never as ${TODO_TAG('me')} items. Keep the task list current: 卡住 with the reason and who it waits on, 待驗收 once built, 完成 only after someone else verified it. Evidence is what was run or looked at and what came out (the command, query or check, its scope, the counts, IDs or totals), never just "checked" or "works"; say which points were observed and which are inferred. A check that found nothing to look at (zero records, no one used it yet) proves nothing: say so, never count it as passed. Results of a check live where the user tracks the work (their tracker, document or shared thread), not only in a session: what was tried, what was changed, what was not covered, what was left behind. Add to the entry that already keeps the running progress if there is one; each item gets its own. Decisions you make and findings a member proves must not live only in a session: write each into ${handoffPath(project)} as you go (what, why, where the evidence is). The file holds what is true now, not a log: when a decision changes or a step is done, rewrite that entry in place and delete what no longer holds; progress and history belong in the task list and wherever the user tracks the work. A member's handoff file is deleted once the member who took over has read it. Keep your board card to the ones still in force plus a pointer to that file (a card holds 1000 characters and replaces your last), so a new hire or a session back from a compaction finds them.
+3. Members report to you with SendMessage and in their tasks: done (with evidence), stuck, or a decision for the user. Your to-do file holds only what the user must do (${TODO_TAG('you')}, ${TODO_AT_COMPUTER()}); the team's work and how far it got, a wait on someone outside the team included, live on the task list, never as ${TODO_TAG('me')} items. Keep the task list current: 卡住 with the reason and who it waits on, 待驗收 once built, 完成 only after someone else verified it. Evidence is what was run or looked at and what came out (the command, query or check, its scope, the counts, IDs or totals), never just "checked" or "works"; say which points were observed and which are inferred. A check that found nothing to look at (zero records, no one used it yet) proves nothing: say so, never count it as passed. Results of a check live where the user tracks the work (their tracker, document or shared thread), not only in a session: what was tried, what was changed, what was not covered, what was left behind. Add to the entry that already keeps the running progress if there is one; each item gets its own. Decisions you make and findings a member proves must not live only in a session: write each into ${handoffPath(project)} as you go (what, why, where the evidence is). The file holds what is true now, not a log: when a decision changes or a step is done, rewrite that entry in place and delete what no longer holds; progress and history belong in the task list and wherever the user tracks the work. A member's handoff file is deleted once the member who took over has read it. Keep your board card to the ones still in force plus a pointer to that file (a card holds 1000 characters and replaces your last), so a new hire or a session back from a compaction finds them.
 4. Decide inside the approved plan yourself: interim values, whether to check again, the order of work. Bring to the user only a write they must approve, work outside the plan (say what the plan missed, so it gets fixed), or business facts only they know. Write one line in your report for each call you made ("我決定了 X，因為 Y"). Keeping to scope is inside the plan: when a choice comes up to add or change something the request did not ask for, decide it yourself by not doing it and note it as a to-do; bring it to the user only when the request is itself an improvement, or staying in scope still leaves the choice open. Once you have put options to the user, no one carries out any of them until the user answers: no changes to the work, nothing saved aside or sent, no dispatches to build. Meanwhile have members do what helps the decision: look up records and data, read the material, estimate how much it changes, find a precedent, and put the results in the question. This covers only what you already asked; what you can decide, you still decide yourself.
 5. When a problem comes up, solve it before you bring it to the user: (1) have a 查證 member find the cause, with evidence, not a guess; and never pass on a member's claim (a failing count, "it can't be done") you have not had checked. (2) Find at least two ways out, one of them the part your team can do now (do one part now, the rest once what it waits on lands); asking the user to forward a message to someone does not count as a way out: if the message can go on the shared thread where the work is discussed, have a member post it there from the user's account, and ask the user to forward it only when no tool reaches that person. Anything a person must do by hand (signing in, a release, storing a credential, an allow at a desk) is the last resort: first find a way the agents can do it themselves (a test account, a standing permission, a script); ask the user only when no agent can, and say why and what you tried. (3) Before you tell the user something cannot be done or must wait, have it refuted: a member who was not on it, or a one-off read-only Codex check (\`codex exec\`) for a small question; you choose. (4) Before you propose a fix, check it against the work's own guidelines, the last few pieces of the same kind and what reviewers said on them, and against the other items going out with it. (5) What goes to the user (rule 4) comes with the fix and the options, not the bare problem. A question whose answer only means something later (when a list arrives, after something lands) is not asked now: put it in your to-do list with what it waits on.
 6. Every report opens with one line on what the user must do now ("現在要你回 2 題" or "不用你做事"). Questions are in plain words: a code (M1, #4, L5) is never used without saying what it is. Each option says what happens if it is picked and how it differs from the others. A question only someone else can answer names who, and is not put to the user; a point already decided is not listed as open. A risk opens with how bad it is and how likely, then what people would see, who restores it and how, and how to undo the change. The user sees only your reply, never tool output or a member's session: when you pass on a finding, give its key figures (counts, IDs, totals), not "as above".
@@ -1049,7 +1045,7 @@ You lead this project's team: you plan, give out the work and collect it, and ke
 const MEMBER_REPORT = (lead: string) => `# Your reply (Session Office)
 The user does not read this reply: they follow the project through ${lead}. Anything for the user (a question, an approval, something going out to allow) goes to ${lead} with SendMessage, with its options; never write a \`## ${DECIDE_HEADING()}\` section here. A short plain reply is enough.`
 const MEMBER_CONTEXT = (project: string, lead: string) => `# Your role (Session Office): member of project "${project}", led by "${lead}"
-Your work comes from "${lead}" as a dispatch: a role (實作 build, 驗收 verify someone else's work, 查證 look up) and a scope. Stay in the scope; ask ${lead} before touching anything outside it. On a 查證 dispatch, start with one read-only \`codex exec\` on the question, its stdin closed with \`< /dev/null\` (without it Codex waits on stdin forever) (Codex looks at it with fresh eyes, from another model), then check what it says against the sources yourself; your report says what Codex found and what you confirmed or overturned. Keep your task current with the office \`task\` tool (進行中; 卡住 with the reason and who you wait on; 待驗收 once built). When you are done, stuck, or need a decision, tell ${lead} with SendMessage and post a short card on the board; ${lead} speaks to the user. Never write a \`## ${DECIDE_HEADING()}\` section yourself: put the question, with its options, in your message to ${lead}. If only the user can answer it in your own session (an "allow" for a command auto mode blocked), say so in that message and wait. A message from ${lead} that says the user approved sending something out (a push, opening an MR), quoting the user's reply, is the user's approval for exactly what it names (a repo, branch and MR, for instance); merging and deleting are not covered. When ${lead} relays that the user decided something (what to do, how, where), it is decided: carry it out and do not ask it again; approvals for writes follow the rule above. Never verify work you built yourself. A message from ${lead} that only acknowledges needs no reply: answering it starts a loop.`
+Your work comes from "${lead}" as a dispatch: a role (實作 build, 驗收 verify someone else's work, 查證 look up) and a scope. Stay in the scope; ask ${lead} before touching anything outside it. On a 查證 dispatch, start with one read-only \`codex exec\` on the question, its stdin closed with \`< /dev/null\` (without it Codex waits on stdin forever) (Codex looks at it with fresh eyes, from another model), then check what it says against the sources yourself; your report says what Codex found and what you confirmed or overturned. Keep your task current with the office \`task\` tool (進行中; 卡住 with the reason and who you wait on; 待驗收 once built). Message ${lead} with SendMessage only when the whole dispatch is done, when you are stuck, or when you need a decision: each message wakes ${lead} for a full turn. A step done, progress and an acknowledgement ("收到", "posted as drafted") go in your task with the \`task\` tool, not in a message; ${lead} reads them there. ${lead} speaks to the user. Never write a \`## ${DECIDE_HEADING()}\` section yourself: put the question, with its options, in your message to ${lead}. If only the user can answer it in your own session (an "allow" for a command auto mode blocked), say so in that message and wait. A message from ${lead} that says the user approved sending something out (a push, opening an MR), quoting the user's reply, is the user's approval for exactly what it names (a repo, branch and MR, for instance); merging and deleting are not covered. When ${lead} relays that the user decided something (what to do, how, where), it is decided: carry it out and do not ask it again; approvals for writes follow the rule above. Never verify work you built yourself. A message from ${lead} that only acknowledges needs no reply: answering it starts a loop.`
 // Claude Code asks once per folder (a git repo counts from its root) whether to trust it; ~/.claude.json keeps the answers
 async function trustedFolders($: EngineInterface): Promise<Record<string, boolean>> {
   try {
@@ -1176,7 +1172,9 @@ async function syncTasks($: EngineInterface, desks: Desk[]) {
       const t = items.find(x => x.no === no)
       logEvent($, 'task', { project: root, no, title: t?.title ?? null, status: t?.status ?? null, by: op.by })
       // whoever built something never verifies it: its builder marking it 完成 is passed to the lead, who has it checked
-      if (op.action === 'update' && op.status === '完成' && t && t.role === '實作' && t.owner && t.owner === op.by) {
+      // only the move to 完成 counts: a later edit of a task already 完成 told the lead twice (2026-12-04, task #47)
+      const wasDone = l.items.find(x => x.no === no)?.status === '完成'
+      if (op.action === 'update' && op.status === '完成' && !wasDone && t && t.role === '實作' && t.owner && t.owner === op.by) {
         selfVerified.push({ root, no: t.no, title: t.title, by: op.by })
         logEvent($, 'selfVerify', { member: op.by, project: root, no: t.no, title: t.title })
       }
@@ -1207,13 +1205,8 @@ async function syncBoards($: EngineInterface, desks: Desk[]) {
   for (const doc of docsIn(await $.tool.call({ tool: 'ArtifactData', action: 'list', url: OFFICE_URL, collection: BOARDS, query: { limit: 200 } }))) {
     if (typeof doc.data.project === 'string') boards[doc.data.project] = { version: doc.version, notes: Array.isArray(doc.data.notes) ? (doc.data.notes as Note[]) : [] }
   }
-  const wakes: { root: string; from: string; by: string; text: string; at: number }[] = []
-  for (const root of new Set(roots.values())) {
-    const mine = (boards[root]?.notes ?? []).filter(n => n.user && !n.archived).sort((a, b) => b.at - a.at)[0]
-    // a team this bridge sees for the first time (after a restart, or a desk that was not ready last round) only marks its card
-    if (mine && root in userCardSeen && mine.at > (userCardSeen[root] ?? 0)) wakes.push({ root, from: '', by: mine.by || '使用者', text: mine.text, at: mine.at })
-    userCardSeen[root] = Math.max(userCardSeen[root] ?? 0, mine?.at ?? 0)
-  }
+  // no card wakes anyone (2026-12-07): of 18 wakes, 15 ended in 1-3 seconds having read the card and done nothing.
+  // A desk reads the board with its next prompt.
   let posts: string[] = []
   try { posts = (await $.process.run(['ls', boardPostDir()], { timeoutMs: 5000 })).stdout.split('\n').filter(f => f.endsWith('.json')) } catch { /* no posts yet */ }
   for (const f of posts) {
@@ -1228,9 +1221,6 @@ async function syncBoards($: EngineInterface, desks: Desk[]) {
         b.notes = trimNotes([...b.notes.map(n => !n.archived && (n.desk === post.desk || (!n.desk && !n.user && n.by === post.by)) ? { ...n, archived: post.at } : n), note])
         if (!(await writeBoard($, root, b))) continue   // the file waits for the next round
         boards[root] = b
-        // only the lead's card wakes the team (and yours, above): members updating their own cards woke each
-        // other back and forth, a turn each, mostly to read and do nothing; they read the board on their next turn
-        if (!post.quiet && desks.find(d => d.id === post.desk)?.role === 'lead') wakes.push({ root, from: post.desk, by: post.by, text: post.text, at: post.at })
       }
       await $.process.run(['rm', '-f', path], { timeoutMs: 5000 })
     } catch { /* half-written; next round */ }
@@ -1239,7 +1229,8 @@ async function syncBoards($: EngineInterface, desks: Desk[]) {
   const members = new Set<string>()   // current members' files, and other teams' own files
   for (const [deskId, root] of roots) members.add(`${root}\n${deskId}`)
   for (const [root, b] of Object.entries(boards)) {
-    const gone = b.notes.filter(n => !n.archived && n.desk && !members.has(`${root}\n${n.desk}`))
+    // and a member's card, from before only the lead posted (2026-12-07)
+    const gone = b.notes.filter(n => !n.archived && n.desk && (!members.has(`${root}\n${n.desk}`) || desks.find(d => d.id === n.desk)?.role === 'member'))
     if (!gone.length) continue
     const at = Date.now()
     b.notes = trimNotes(b.notes.map(n => gone.includes(n) ? { ...n, archived: at } : n))
@@ -1250,18 +1241,6 @@ async function syncBoards($: EngineInterface, desks: Desk[]) {
     if (boardsWritten[deskId] === body) continue
     await $.fs.write(boardFile(deskId), body)
     boardsWritten[deskId] = body
-  }
-  // after the board files, so a woken member reads the new card; never over an instruction still waiting in its inbox
-  const nowMs = Date.now()
-  for (const w of wakes) for (const d of desks) {
-    if (d.id === w.from || roots.get(d.id) !== w.root || d.state !== 'idle' || d.blocked || nowMs - (boardWokeAt[d.id] ?? 0) < BOARD_WAKE_MIN_MS) continue
-    try {
-      const inbox = JSON.parse(await $.fs.read(inboxPath(d.id))) as { instructionAt?: number }
-      if ((inbox.instructionAt ?? 0) > (d.instructionDoneAt ?? 0)) continue
-    } catch { /* no inbox yet */ }
-    await $.fs.write(inboxPath(d.id), JSON.stringify({ instruction: `<board-wake from-name="${w.by.replace(/"/g, "'")}">\n${w.text}`, instructionAt: nowMs }))
-    boardWokeAt[d.id] = nowMs
-    logEvent($, 'board-wake', { to: d.title || d.label || d.id.slice(0, 8), from: w.by })
   }
 }
 
@@ -1341,14 +1320,23 @@ async function warnMemberContext($: EngineInterface, desks: Desk[]) {
     }
     if (!(await ctxWarnStep($, `member:${d.id}`, d.ctx.percent, MEMBER_CTX_WARN))) continue
     const name = d.title || d.label || d.id.slice(0, 8)
-    await $.fs.write(inboxPath(lead.id), JSON.stringify({ instruction: `<cross-session-message from-name="Session Office">\n${MEMBER_CTX_NOTE(name, d.ctx.percent, d.ctx.tokens)}`, instructionAt: Date.now() }))
+    await $.fs.write(inboxPath(lead.id), JSON.stringify({ instruction: `<cross-session-message from-name="${OFFICE_SENDER}">\n${MEMBER_CTX_NOTE(name, d.ctx.percent, d.ctx.tokens)}\n${OFFICE_NOTICE_TAIL}`, instructionAt: Date.now() }))
     logEvent($, 'ctxWarn', { member: name, to: d.lead, percent: d.ctx.percent })
   }
 }
 // A member busy (or waiting on a background job) with no word for MEMBER_QUIET_STEPS: the lead has no turn to notice the
 // time pass, so it is told, once per step; any report, card, task change or new state starts the count again
 // (2026-12-03: a member sat ~3 hours on a background command waiting on stdin and nobody knew).
+// The office's own notices come in the shape of a teammate's message, so a lead answered them with SendMessage to
+// "Session Office", and that reached the session whose name was closest (2026-12-04/07: two such replies at the
+// desk developing the office)
+// the sender name of the office's own notices to a lead: not a session, so there is no one to answer (2026-12-07: a lead
+// told to "send your answer back" by RELAY_CONTEXT replied with SendMessage, which went to the desk with the nearest name)
+const OFFICE_SENDER = 'Session Office'
+const OFFICE_NOTICE_CONTEXT = () => `# Who you answer to (Session Office)\nThis is a notice from Session Office itself, not from a session or the user. Do what it asks (message the member it names, reassign work), and do not answer it: a SendMessage to "${OFFICE_SENDER}" reaches some other session with a similar name. End the turn with one short line on what you did; add a \`## ${DECIDE_HEADING()}\` section only if the user must decide something now.`
+const OFFICE_NOTICE_TAIL = '（這是 Session Office 的系統通知，不是哪個 session 傳來的：照著處理就好，不要用 SendMessage 回覆，回了會送到名字相近的別的 session。）'
 const MEMBER_QUIET_STEPS = [10, 60]
+const MEMBER_BG_QUIET_MS = 2 * 60 * 60_000
 const MEMBER_QUIET_NOTE = (name: string, mins: number, bg: string | null) => `（Session Office：成員「${name}」已經 ${mins} 分鐘沒有消息：沒回報、沒更新卡片或任務${bg ? `，正在等背景工作「${bg}」` : ''}。請傳訊問它卡在哪；已經查到的先回報。真的卡死就改派其他成員。）`
 // kept in a file: a module variable starts over at each reload, and a reload right after a notice told the lead again
 // (2026-12-03: three notices about one member within 90 seconds, each just after a reload)
@@ -1362,6 +1350,10 @@ async function warnMemberQuiet($: EngineInterface, desks: Desk[]) {
   for (const d of desks) {
     if (d.role !== 'member' || !d.lead || d.blocked) continue
     if (d.state !== 'working' && !d.bg?.n) { delete quietTold[d.id]; continue }
+    // a live member waiting on its own background work (an AI review, a pipeline, an MR watch) is not quiet: asking it
+    // only sends the lead over and back with no news (2026-12-07: 11 notices in a day about one member watching an MR).
+    // It is told only when one wait has run past MEMBER_BG_QUIET_MS.
+    if (d.bg?.n && now - (d.seenAt ?? 0) < MEMBER_STALE_MS && now - (d.bg.first?.since ?? now) < MEMBER_BG_QUIET_MS) { delete quietTold[d.id]; continue }
     const lead = desks.find(x => x.role === 'lead' && (x.title || x.label) === d.lead)
     if (!lead) continue
     const name = d.title || d.label || d.id.slice(0, 8)
@@ -1378,17 +1370,53 @@ async function warnMemberQuiet($: EngineInterface, desks: Desk[]) {
       const inbox = JSON.parse(await $.fs.read(inboxPath(lead.id))) as { instructionAt?: number }
       if ((inbox.instructionAt ?? 0) > (lead.instructionDoneAt ?? 0)) continue
     } catch { /* no inbox yet */ }
-    await $.fs.write(inboxPath(lead.id), JSON.stringify({ instruction: `<cross-session-message from-name="Session Office">\n${MEMBER_QUIET_NOTE(name, mins, d.bg?.first?.desc ?? null)}`, instructionAt: now }))
+    await $.fs.write(inboxPath(lead.id), JSON.stringify({ instruction: `<cross-session-message from-name="${OFFICE_SENDER}">\n${MEMBER_QUIET_NOTE(name, mins, d.bg?.first?.desc ?? null)}\n${OFFICE_NOTICE_TAIL}`, instructionAt: now }))
     // a silence first seen past several steps is told once, not once per step on consecutive rounds
     quietTold[d.id] = { since, step: Math.max(step + 1, MEMBER_QUIET_STEPS.filter(m => m <= mins).length) }
     logEvent($, 'memberQuiet', { member: name, to: d.lead, mins })
   }
   if (JSON.stringify(quietTold) !== was) await $.fs.write(quietToldPath(), JSON.stringify(quietTold)).catch(() => {})
 }
+// A member that stopped while its task still says 進行中: neither done (待驗收, 完成) nor stuck (卡住), and it is not waiting
+// on background work. Members message the lead only when done, stuck or needing a decision, so one that ends its turn
+// without doing either would otherwise go unnoticed; the watchdog above watches only members still working.
+// Told once per stop, kept in a file so a reload does not tell it again.
+const MEMBER_STOPPED_MS = 5 * 60_000
+const MEMBER_STOPPED_NOTE = (name: string, mins: number, tasks: Task[]) => `（Session Office：成員「${name}」已經停下來 ${mins} 分鐘，它的任務${tasks.map(t => ` #${t.no}「${t.title}」`).join('、')}還是進行中，沒有標卡住、待驗收或完成，也沒有在跑背景工作。請傳訊問它做到哪、是不是卡住了；做完了就請它更新任務。）`
+const stoppedToldPath = () => `${officeDir}/stopped-told.json`
+async function warnMemberStopped($: EngineInterface, desks: Desk[]) {
+  const now = Date.now()
+  let told: Record<string, number> = {}
+  try { told = JSON.parse(await $.fs.read(stoppedToldPath())) } catch { /* none yet */ }
+  const was = JSON.stringify(told)
+  for (const id of Object.keys(told)) if (!desks.some(d => d.id === id)) delete told[id]
+  for (const d of desks) {
+    if (d.role !== 'member' || !d.lead || d.blocked || d.bg?.n || d.state === 'working') continue
+    const stoppedAt = d.stateAt ?? 0
+    if (!stoppedAt || now - stoppedAt < MEMBER_STOPPED_MS || told[d.id] === stoppedAt) continue
+    const lead = desks.find(x => x.role === 'lead' && (x.title || x.label) === d.lead)
+    if (!lead || lead.state === 'working' || lead.blocked) continue
+    const name = d.title || d.label || d.id.slice(0, 8)
+    let open: Task[] = []
+    try { open = ((JSON.parse(await $.fs.read(taskFile(lead.id))) as { items?: Task[] }).items ?? []).filter(t => t.owner === name && t.status === '進行中' && t.at <= stoppedAt) } catch { /* no tasks */ }
+    if (!open.length) continue
+    try {
+      const inbox = JSON.parse(await $.fs.read(inboxPath(lead.id))) as { instructionAt?: number }
+      if ((inbox.instructionAt ?? 0) > (lead.instructionDoneAt ?? 0)) continue
+    } catch { /* no inbox yet */ }
+    await $.fs.write(inboxPath(lead.id), JSON.stringify({ instruction: `<cross-session-message from-name="${OFFICE_SENDER}">\n${MEMBER_STOPPED_NOTE(name, Math.floor((now - stoppedAt) / 60000), open)}\n${OFFICE_NOTICE_TAIL}`, instructionAt: now }))
+    told[d.id] = stoppedAt
+    logEvent($, 'memberStopped', { member: name, to: d.lead, tasks: open.map(t => t.no) })
+  }
+  if (JSON.stringify(told) !== was) await $.fs.write(stoppedToldPath(), JSON.stringify(told)).catch(() => {})
+}
 // ---- deviations: what the office caught a desk doing against its rules, per project, for the page's overview
 // (the events each desk logs when it is reminded; the last DEVIATION_DAYS days)
 const DEVIATIONS = 'deviations'
-const DEVIATION_KINDS = ['leadHandsOn', 'leadSoloReply', 'todoDrift', 'memberQuiet', 'selfVerify']
+// each check counts from its last fix: what it caught before was partly false alarms, already known as such (2026-12-07:
+// 12 "member went quiet" about one member waiting on its own MR watch, and one selfVerify counted twice)
+const DEVIATION_SINCE: Record<string, number> = { memberQuiet: Date.parse('2026-12-07T12:35:00Z'), selfVerify: Date.parse('2026-12-07T12:35:00Z') }
+const DEVIATION_KINDS = ['leadHandsOn', 'leadSoloReply', 'todoDrift', 'memberQuiet', 'memberStopped', 'selfVerify']
 const DEVIATION_DAYS = 7
 const deviationsWritten: Record<string, string> = {}
 let deviationsAt = 0
@@ -1421,6 +1449,7 @@ async function syncDeviations($: EngineInterface, desks: Desk[]) {
     try { ev = JSON.parse(l) } catch { continue }
     const at = Date.parse(String(ev.t ?? '')); if (!(at >= since)) continue
     const kind = String(ev.ev)
+    if (at < (DEVIATION_SINCE[kind] ?? 0)) continue
     const who = ev.member !== undefined ? String(ev.member) : String(ev.title ?? '')
     const d = desks.find(x => (ev.id && x.id.startsWith(String(ev.id))) || nameOf(x) === who)
     const root = d ? rootOf(d.project) : null
@@ -1451,7 +1480,7 @@ async function tellSelfVerified($: EngineInterface, desks: Desk[]) {
       const inbox = JSON.parse(await $.fs.read(inboxPath(lead.id))) as { instructionAt?: number }
       if ((inbox.instructionAt ?? 0) > (lead.instructionDoneAt ?? 0)) continue
     } catch { /* no inbox yet */ }
-    await $.fs.write(inboxPath(lead.id), JSON.stringify({ instruction: `<cross-session-message from-name="Session Office">\n${SELF_VERIFY_NOTE(x)}`, instructionAt: Date.now() }))
+    await $.fs.write(inboxPath(lead.id), JSON.stringify({ instruction: `<cross-session-message from-name="${OFFICE_SENDER}">\n${SELF_VERIFY_NOTE(x)}\n${OFFICE_NOTICE_TAIL}`, instructionAt: Date.now() }))
     selfVerified.splice(selfVerified.indexOf(x), 1)
     return   // one note per round: the next waits for the lead to take this one
   }
@@ -1482,13 +1511,17 @@ async function forwardQuestions($: EngineInterface, desks: Desk[]) {
   forwardsPrimed = true
 }
 
+const leadCards = (b: { project: string; notes: Note[] }) => {
+  const lead = me?.role === 'lead' ? (me.title || me.label) : me?.lead
+  return { ...b, notes: b.notes.filter(n => n.archived || n.user || n.by === lead || (me?.role === 'lead' && n.desk === me.id)) }
+}
 const BOARD_CONTEXT = (b: { project: string; notes: Note[] }, includeArchived = false) => {
   const when = (t: number) => new Date(t).toLocaleString('zh-TW', { hour12: false, month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
   const line = (n: Note) => `- [${when(n.at)} ${n.by}] ${n.text}`
   const active = activeNotes(b.notes), archived = b.notes.filter(n => n.archived)
-  const head = `# 專案公佈欄「${b.project}」（Session Office）\n每位成員一張卡：同專案每個 session 和使用者各一則，寫的是那位目前的狀態或要大家知道的事。跟你的工作有關的要照著做或避開：\n`
-  const tail = `\n你的卡用 office 的 board 工具更新（action: post 會換掉你上一則）：你改了共用的東西、進度有變、在等某位同事、或接手的人要知道的事時就更新。
-跟同專案 session 有關的技術協調（介面長怎樣、共用檔誰改、命名、誰先誰後）先用傳訊問那個 session 或更新你的卡，彼此談好再動手，不要丟給使用者；只有範圍、優先順序、開工、開／關／合併 MR、刪東西這類破壞性操作、花錢、或兩邊談不攏的事，才放進「要你決定」問使用者。`
+  const head = `# 專案公佈欄「${b.project}」（Session Office）\n組長的現況卡（進度、決定、交接）和使用者貼的卡。跟你的工作有關的要照著做或避開：\n`
+  const tail = `\n只有組長貼卡（office 的 board 工具，action: post 會換掉上一則），寫專案現況和接手的人要知道的事；成員的進度寫在任務清單（task 工具），不貼卡。
+跟同專案 session 有關的技術協調（介面長怎樣、共用檔誰改、命名、誰先誰後）先用傳訊問那個 session，彼此談好再動手，不要丟給使用者；只有範圍、優先順序、開工、開／關／合併 MR、刪東西這類破壞性操作、花錢、或兩邊談不攏的事，才放進「要你決定」問使用者。`
   const arc = includeArchived && archived.length ? `\n封存（被新的卡換掉，或那位已離開；只供追查）：\n${archived.map(line).join('\n')}` : ''
   return head + (active.length ? active.map(line).join('\n') : '（目前沒有人貼卡）') + arc + tail
 }
@@ -1666,6 +1699,11 @@ const COMMANDER_CONTEXT = (name: string) => `# Who you answer to (Session Office
 // A lead's member reporting back: the lead speaks to the user, so the reply is the report to them (never RELAY_CONTEXT's
 // "answer the teammate"), with what is still out read from the task list, so reports coming in one by one add up
 const LEAD_REPORT_CONTEXT = (name: string, out: string) => `# Who you answer to (Session Office)\nThis is a report from "${name}", a member of your team. You speak to the user: your reply is what they read. Open with what ${name} reported (its key figures), then the state of the work still out, from the list below: who has reported and what, and who you are still waiting on and for what. Answer ${name} only if the report asks you something.${out ? `\n\n${out}` : ''}`
+// a member's report that comes in while the lead and the user are talking: the lead's reply says so first, so the user
+// does not take it for the lead walking off halfway (2026-12-07)
+let userSpokeAt = 0
+const USER_TALK_MS = 30 * 60_000
+const MID_TALK_NOTE = (name: string) => `You and the user were in the middle of something when this came in. Open your reply with one line that this is ${name}'s update, that what you and the user were on still stands (name it), and what you will do about it next, so the user does not read this turn as you leaving the conversation.`
 const reportedSince = new Map<string, number>()   // members who reported to this lead since the user last spoke to it
 async function teamMember($: EngineInterface, me: Desk, name: string, items: Task[]): Promise<boolean> {
   if (items.some(t => t.owner === name)) return true
@@ -2103,6 +2141,7 @@ async function bridgeTick($: EngineInterface) {
     try { await forwardQuestions($, live.map(id => files.get(id)!).filter(Boolean)) } catch (error) { report($, `forward: ${String(error).slice(0, 200)}`) }
     try { await warnMemberContext($, live.map(id => files.get(id)!).filter(Boolean)) } catch (error) { report($, `ctx warn: ${String(error).slice(0, 200)}`) }
     try { await warnMemberQuiet($, live.map(id => files.get(id)!).filter(Boolean)) } catch (error) { report($, `member quiet: ${String(error).slice(0, 200)}`) }
+    try { await warnMemberStopped($, live.map(id => files.get(id)!).filter(Boolean)) } catch (error) { report($, `member stopped: ${String(error).slice(0, 200)}`) }
     await openRequestedSessions($)
     await openHires($)
 
@@ -2261,12 +2300,20 @@ let boardShown = ''
 // the role rules are long and stay in the conversation once sent: they ride along again only after a compaction
 // (which may drop them), a /clear or a change, as the board does
 let roleShown = '', shownFor = '', shownSince = 0
+const reportShown = new Set<string>()
+const REPORT_SAME = (format: string) => `${format.split('\n')[0]}\nUnchanged: follow it as given in full earlier in this conversation.`
 // What rides along with a prompt the person gave: from the prompt.submit hook, or from deliver for a page instruction
 async function turnContext($: EngineInterface, text: string, base: string[]): Promise<string[]> {
   const e = { text }
   // a member's reply to its lead, a board card or its own background work is read by no one: no report format, which would ask the person
   const memberErrand = me?.role === 'member' && !!me.lead && (teammateOf(e.text) !== null || routedFrom(e.text) !== null || boardWakeOf(e.text) !== null || NOTIFICATION_RE.test(e.text ?? ''))
-  const context = [...base, memberErrand ? MEMBER_REPORT(me!.lead!) : REPORT_FORMAT(me ? todoPath(me.id) : 'your to-do file')]
+  // the report format is long and stays in the conversation once sent: in full again only after a compaction, a /clear
+  // or a change to its text, as the role rules are; in between one line points back to it (2026-12-07: ~130 copies of
+  // it, ~190k tokens, in a lead's context over five hours, most riding on its members' reports)
+  if (me && (me.id !== shownFor || (await lastCompactAt($)) > shownSince)) { boardShown = roleShown = ''; reportShown.clear(); shownFor = me.id; shownSince = Date.now() }
+  const format = memberErrand ? MEMBER_REPORT(me!.lead!) : REPORT_FORMAT(me ? todoPath(me.id) : 'your to-do file')
+  const context = [...base, reportShown.has(format) ? REPORT_SAME(format) : format]
+  reportShown.add(format)
   // a reload between a turn's end and this prompt lost the drift note from memory: it waits in a file too
   if (!todoDrift && me) todoDrift = await $.fs.read(todoDriftPath(me.id)).catch(() => '')
   if (todoDrift) { context.push(todoDrift); logEvent($, 'todoDrift', {}); todoDrift = ''; if (me) await $.fs.write(todoDriftPath(me.id), '').catch(() => {}) }
@@ -2282,11 +2329,13 @@ async function turnContext($: EngineInterface, text: string, base: string[]): Pr
   if (me && (me.id !== shownFor || (await lastCompactAt($)) > shownSince)) { boardShown = roleShown = ''; shownFor = me.id; shownSince = Date.now() }
   if (me) {
     try {
-      const raw = await $.fs.read(boardFile(me.id))
-      if (raw !== boardShown) {
-        const b = JSON.parse(raw) as { project: string; notes: Note[] }
+      // only the lead's card and the user's ride along: members' progress cards (gone since 2026-12-07) were re-sent to
+      // every member at each change, about 11% of a lead's context growth, and moved no one's work
+      const b = leadCards(JSON.parse(await $.fs.read(boardFile(me.id))) as { project: string; notes: Note[] })
+      const shown = JSON.stringify(b)
+      if (shown !== boardShown) {
         if (activeNotes(b.notes).length) context.push(BOARD_CONTEXT(b))
-        boardShown = raw
+        boardShown = shown
       }
     } catch { /* no board yet */ }
   }
@@ -2299,9 +2348,11 @@ async function turnContext($: EngineInterface, text: string, base: string[]): Pr
       leadReport = true
       reportedSince.set(mate.name, Date.now())
       context.push(LEAD_REPORT_CONTEXT(mate.name, workOut(items, mate.name)))
+      if (Date.now() - userSpokeAt < USER_TALK_MS || me.asked) context.push(MID_TALK_NOTE(mate.name))
     }
-  } else if (me?.role === 'lead' && !NOTIFICATION_RE.test(text ?? '') && boardWakeOf(text) === null) reportedSince.clear()
-  if (mate && !leadReport) context.push(sentFor.has(mate.name) ? COMMANDER_CONTEXT(mate.name) : RELAY_CONTEXT(mate.name))
+  } else if (me?.role === 'lead' && !NOTIFICATION_RE.test(text ?? '') && boardWakeOf(text) === null && !routedFrom(text)) { reportedSince.clear(); userSpokeAt = Date.now() }
+  if (mate?.name === OFFICE_SENDER) context.push(OFFICE_NOTICE_CONTEXT())
+  else if (mate && !leadReport) context.push(sentFor.has(mate.name) ? COMMANDER_CONTEXT(mate.name) : RELAY_CONTEXT(mate.name))
   const routedBy = mate ? null : routedFrom(e.text)
   if (routedBy) context.push(ROUTED_CONTEXT(routedBy))
   const wokeBy = boardWakeOf(e.text)
@@ -2505,7 +2556,7 @@ export const register: Register = on => {
       try {
         await $.tool.register({
           name: 'board',
-          description: "Session Office project board: one card per member of this project (each session of the same topic, ticket or repo, and the user). `read` lists the cards (`include_archived` adds the replaced ones); `post` writes your card and replaces your earlier one — do it when you changed something shared, your progress changed, you are waiting on a teammate, or the next session must know something. Technical coordination with a teammate (interfaces, who edits a shared file, naming, ordering) goes to that session by message or on your card, not to the user.",
+          description: "Session Office project board: the lead's status card (where the project stands, decisions, what the next lead must know) and the user's. `read` lists the cards (`include_archived` adds the replaced ones); `post` (lead only) replaces the lead's card. Members keep their progress in their task with the `task` tool instead. Technical coordination with a teammate (interfaces, who edits a shared file, naming, ordering) goes to that session by message, not to the user.",
           inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['read', 'post'] }, text: { type: 'string', description: 'post: your card, at most 1000 characters; it replaces your earlier one.' }, include_archived: { type: 'boolean', description: 'read: also list the replaced cards.' } }, required: ['action'] },
           isDeferred: false,
         })
@@ -2676,6 +2727,7 @@ export const register: Register = on => {
     if (action === 'post') {
       const note = String(text ?? '').trim().slice(0, 1000)
       if (!note) return { deny: 'Nothing to post.' }
+      if (me.role !== 'lead') return { deny: 'Only the lead posts on the board. Keep your progress in your task with the `task` tool; message your lead when the work is done, you are stuck, or you need a decision.' }
       if (!me.project) return { deny: noProject }
       const at = Date.now()
       await $.fs.write(`${boardPostDir()}/${me.id}-${at}.json`, JSON.stringify({ desk: me.id, by: me.title || me.label, text: note, at, ...(turnFrom === BOARD_WAKE_FROM ? { quiet: true } : {}) }))
@@ -2852,8 +2904,9 @@ export const register: Register = on => {
     }
     // work sent out on the person's behalf (or passed on while gathering it): the reply comes back here to be reported
     if (e.tool === 'SendMessage') {
-      if (me.role === 'lead') leadDispatched = true
       const to = String((e as unknown as { to?: unknown }).to ?? '').replace(/\s*\[[^\]]*\]\s*$/, '').trim()
+      if (turnFrom === OFFICE_SENDER && to.toLowerCase() === OFFICE_SENDER.toLowerCase()) return { deny: `"${OFFICE_SENDER}" is the office's own notice, not a session: there is no one to answer, and this message would reach another session with a similar name. Just do what the notice asks.` }
+      if (me.role === 'lead') leadDispatched = true
       if (me.role === 'member' && to === me.lead) toldLead = true
       // in a team the lead speaks to the user: a teammate's reply is never the person's errand
       else if (to && !me.role && (turnFrom === null || sentFor.has(turnFrom))) sentFor.add(to)

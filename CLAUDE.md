@@ -30,7 +30,9 @@ delivery, forward and context warning (`logEvent`), UTC, 7 days, this Mac only.
 
 - **worker** — the desk card: `saveDesk`, `patch`, `setProject`, `checkPermission`,
   `checkBackground`; page instructions: `takeInstruction`, `deliver`, `pause`, `switchModel`.
-- **bridge** — `bridgeTick` is the loop; `putMeta`, `assignSeats`, `runChecks`, `doctor`;
+- **bridge** — `bridgeTick` is the loop; `putMeta` / `putDoc` (every page-database write: a document
+  that exists takes a write only with its `if_version`, so a bare `set` lands once and never again),
+  `assignSeats`, `runChecks`, `doctor`;
   teams: `forwardQuestions`, `warnMemberContext`, `openHires`.
 - **hooks** — `prompt.submit` adds `REPORT_FORMAT`, the board, `LEAD_CONTEXT` /
   `MEMBER_CONTEXT` (once, as `roleShown` tracks), `handoffDrift`, `leadHandsOn`, `OPEN_QUESTIONS_CONTEXT`
@@ -40,8 +42,11 @@ delivery, forward and context warning (`logEvent`), UTC, 7 days, this Mac only.
 
 - **Strings** — `I18N` has a `zh` and an `en` table; add every key to both (`tt`).
 - **Canvas** — `layout`, `tick`, `draw`, `drawDesk`, `drawActor`, `nameTag`, `syncActors` (queue).
-- **Desk modal** — `fillModal`, `splitDecide` / `openDecide` (the `## 要你決定` block),
+- **Desk modal** — `fillModal`, `splitDecide` / `openDecide` (the `## 要你決定` and `## 待處理` blocks;
+  a reply's headings count at a line start and outside code blocks, the mod reads them the same way),
   `renderUnread` / `markRead` (reads), `routeAnswers` (`→ desk`), `send`, `instruct`.
+- **Colors** — text on a bubble or `.report` stays dark in the dark theme too: a block inside one takes
+  `--bubble` / `--bubble-fg` / `--bubble-muted`, not `--panel` / `--muted`. Look at both themes.
 - **Side panels** — `renderRoster`, `projectOverview`, `openSpawn`, `openTutor`, `openAnalyst`, `bossCard`.
 
 ## Testing in a separate office
@@ -70,7 +75,8 @@ starts again from 1, within a minute. Check the page by screenshots: it runs in 
 cross-origin frame. Several sessions work here: `git add` only your own hunks.
 A reload lands between turns, right after `turn.complete` (sometimes after a tool
 call inside a turn). The new copy starts with empty module memory, so what a turn
-still needs goes on the desk (`turnOf`). A child process the old copy started is
+still needs goes on the desk (`turnOf`), and a bridge's "already told" marks go in a
+file (`quiet-told.json`, `ctx-warned.json`), or a deploy tells everyone again. A child process the old copy started is
 killed, so a hook's last write must finish before the hook returns and must not go
 through `$.process.run`. The old copy's timers may keep firing, so `saveDesk`
 stops a copy that a newer one replaced. Before deploying a change to the load path or

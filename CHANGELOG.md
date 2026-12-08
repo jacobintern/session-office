@@ -9,6 +9,26 @@ under **Unreleased**.
 
 ### Changed
 
+- The project board keeps only the lead's status card (and the user's): members
+  keep their progress in their tasks and can no longer post, no card wakes
+  anyone, and a desk's prompt carries only those cards. Members' cards repeated
+  their reports, 15 of 18 wakes ended having done nothing, and re-sending the
+  board took about 11% of a lead's context growth.
+- The report format rides along in full only on a conversation's first
+  prompt, after a compaction or /clear, and when its text changes; other
+  prompts carry one line pointing back to it. It had been sent with every
+  prompt, a lead's members' reports included, and filled a lead's context.
+- Members message their lead only when the dispatch is done, when they are
+  stuck, or when they need a decision; steps, progress and acknowledgements
+  go in their task, since each message wakes the lead for a full turn.
+- A lead hears when a member has stopped for five minutes with its task
+  still 進行中 (not 卡住, 待驗收 or 完成) and no background work running
+  (`memberStopped` in the events log, counted as off-plan on the page).
+- A member waiting on its own background work (an AI review, a pipeline, an
+  MR watch) is no longer reported to its lead as quiet, unless one wait runs
+  past two hours: the notices sent the lead over and back with no news.
+- A lead that gets a member's report while it and the user are mid-talk opens
+  its reply by saying so, and that what they were on still stands.
 - Replies put their to-do changes under a `## 待處理` heading, before
   `## 要你決定`, and the page shows them as a block of their own between
   the report and the decisions. A desk's bubble shows its to-do changes
@@ -38,6 +58,20 @@ under **Unreleased**.
 
 ### Fixed
 
+- A turn that ends saying it waits on its own background work is no longer
+  counted as an unread report: such lines piled up unseen while the desk sat
+  at work, then showed all at once beside the real report. Once the hold's
+  cap lets it go, it counts as unread again.
+- The off-plan count on the page counts each check from its last fix, so
+  alarms already known to be false (a member waiting on its own MR watch
+  taken for quiet) no longer sit in it for a week.
+- A builder marking its task 完成 again, when it already was, no longer
+  tells the lead a second time or counts again as off-plan.
+- The office's notices to a lead (a member's context running full, a quiet
+  member, a builder verifying its own work) are no longer answered: the turn
+  they start got the teammate rule "send your answer back with SendMessage",
+  which went to the session with the nearest name. Such a turn now gets its
+  own rule, and a SendMessage to "Session Office" in it is refused.
 - The page's full to-do list and off-the-rules counts are updated after
   their first write: the bridge wrote over them without the document's
   version, which the database refuses, so the page kept the first copy.
