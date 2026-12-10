@@ -9,6 +9,13 @@ under **Unreleased**.
 
 ### Changed
 
+- A lead's reply that passes on a member's finished work (done, passed,
+  merged) now comes over as 等你回覆, like a turn you started, instead of
+  resting as 已回覆 <member>. Progress messages and the office's own notices
+  still leave the desk at rest.
+- A lead's member limit can be changed while the project runs: the lead's
+  desk on the page has a 成員上限 picker (1–5). The lead's next hire follows it,
+  and no turn starts.
 - The decisions section (`## 要你決定`) now holds only choices the user must
   make (between options, an approval). A plain question for a fact or the
   state of things goes in the last sentence of the reply's body, and sources
@@ -101,6 +108,15 @@ under **Unreleased**.
 - The to-do check finds the list by its label at the start of a line, so a
   reply that only mentions the word 待處理 inside a sentence is not read
   as a list that miscounts.
+- Members follow a new lead. When a project's lead leaves and another session
+  leads it under a different name, the members kept pointing at the old name:
+  context and quiet warnings never reached the new lead, it could not dismiss
+  them, and hire hit the member limit. A member whose lead has been gone for 5
+  minutes now moves to the one lead its project has, saves that to its desk and
+  roster, and is told the new name at its next turn.
+- A reload no longer puts back the lead and member limit a session was
+  opened with: what it saved to its roster since (a new lead it followed, a
+  limit changed on the page) wins over `CLAUDE_OFFICE_LEAD` / `CLAUDE_OFFICE_CAP`.
 
 ### Added
 

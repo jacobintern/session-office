@@ -139,6 +139,48 @@ async function writeRoster($: EngineInterface, id: string, r: Roster) {
   await $.process.run(['mkdir', '-p', dirname(teamPath(id))], { timeoutMs: 5000 }).catch(() => {})
   await $.fs.write(teamPath(id), JSON.stringify(r))
 }
+// A lead replaced by a new session under another name left its members pointing at a desk that is gone: every notice
+// to the lead, dismiss and the members' own messages missed it (2026-12-09: two members at 87% and 75%, never told).
+// The member moves itself to the one lead its project now has, once its old lead has been missing LEAD_GONE_MS: a desk
+// file the bridge removed while the lead's process was briefly down (a reboot) comes back sooner than that.
+const LEAD_GONE_MS = 5 * 60_000
+let leadMissingSince = 0
+let leadChanged: { from: string; to: string } | null = null
+const projectOf = (d: Desk) => d.projectManual ?? rootOf(d.project) ?? null
+async function followNewLead($: EngineInterface) {
+  if (!me || me.role !== 'member' || !me.lead) return
+  const project = projectOf(me)
+  if (!project) return
+  const desks: Desk[] = []
+  try {
+    for (const f of (await $.process.run(['ls', deskDir()], { timeoutMs: 5000 })).stdout.split('\n').filter(x => x.endsWith('.json'))) {
+      try { const d = JSON.parse(await $.fs.read(`${deskDir()}/${f}`)) as Desk; if (d.state !== 'gone' && d.id !== me.id) desks.push(d) } catch { /* half written */ }
+    }
+  } catch { return }
+  if (desks.some(d => d.role === 'lead' && (d.title === me!.lead || d.label === me!.lead))) { leadMissingSince = 0; return }
+  leadMissingSince ||= Date.now()
+  if (Date.now() - leadMissingSince < LEAD_GONE_MS) return
+  const leads = desks.filter(d => d.role === 'lead' && projectOf(d) === project && (d.title || d.label))
+  if (leads.length !== 1) return
+  const from = me.lead, to = (leads[0]!.title || leads[0]!.label)!
+  me.lead = to
+  leadChanged = { from, to }
+  leadMissingSince = 0
+  // the desk file first: a reload in between reads the lead back from it, and the bridge routes questions by it
+  await saveDesk($)
+  await writeRoster($, me.id, { role: 'member', lead: to, cap: me.cap ?? null, project })
+  logEvent($, 'leadFollowed', { from, to })
+}
+// the page changes a lead's member limit while the project runs (2026-12-09: the user let a lead go over 3, and hire
+// still held it to the limit it started with); kept in the roster so a resumed lead keeps it
+async function setCap($: EngineInterface, value: string) {
+  if (!me || me.role !== 'lead' || !/^[1-5]$/.test(value)) return
+  me.cap = Number(value)
+  await writeRoster($, me.id, { role: 'lead', lead: null, cap: me.cap, project: projectOf(me) })
+  patch($, { cap: me.cap, activity: `成員上限改成 ${me.cap} 位` })
+  logEvent($, 'cap', { cap: me.cap })
+}
+const LEAD_CHANGED_CONTEXT = (c: { from: string; to: string }) => `# Your lead changed (Session Office)\n"${c.from}" has left; your lead is now "${c.to}". Send your reports and questions to "${c.to}" from now on.`
 // the project board: the bridge writes each desk's copy here, posts from a session wait in posts/
 const boardsDir = () => `${officeDir}/boards`
 const boardFile = (id: string) => `${boardsDir()}/${id}.json`
@@ -691,6 +733,7 @@ async function takeInstruction($: EngineInterface) {
         else if (rest[0] === 'pause') await pause($, rest[1] === 'queued')
         else if (rest[0] === 'model') await switchModel($, rest[1] ?? '')
         else if (rest[0] === 'project') { me.projectManual = rest.slice(1).join(' ').trim().slice(0, 60); await setProject($) }
+        else if (rest[0] === 'cap') await setCap($, rest[1] ?? '')
         return
       }
       // a level picked on the page is for this session only; the engine's /effort also saves it as the default for
@@ -763,6 +806,9 @@ let lateInputAt = 0
 const FOLLOW_UP_WAIT_MS = 5000              // the next turn that did not start by then is not coming
 let turnFrom: string | null = null          // the teammate whose message started the running turn; null when the person did
 const BOARD_WAKE_FROM = '公佈欄'            // turnFrom of a turn the bridge started for a new board card
+// the words of a finished piece of work in a lead's reply; the to-do section is left out (its ✓ 做完 lines are bookkeeping)
+const RESULT_RE = /做完|完成|驗完|查完|通過|已合併|\b(?:done|finished|completed|merged|passed)\b/i
+const stripTodos = (reply: string) => { const heads = [...reply.matchAll(/^[ \t]*#{1,4}[ \t]*(?:待處理|To-?dos?\b)/gim)]; return heads.length ? reply.slice(0, heads[heads.length - 1]!.index!) : reply }
 let toldLead = false                        // a member sent its lead a message in the running turn
 let todoBefore: string[] | null = null      // the desk's to-do file when the person's prompt came in; null when the reply is not checked
 let todoDrift = ''                          // where the last reply and the to-do file disagreed; told at the next prompt
@@ -2397,6 +2443,7 @@ async function turnContext($: EngineInterface, text: string, base: string[]): Pr
     if (unrouted.length) context.push(UNROUTED_CONTEXT(unrouted))
   }
   const role = me?.role === 'lead' && team ? LEAD_CONTEXT(team, me.cap ?? TEAM_CAP) : me?.role === 'member' && team && me.lead ? MEMBER_CONTEXT(team, me.lead) : ''
+  if (leadChanged && me?.role === 'member') { context.push(LEAD_CHANGED_CONTEXT(leadChanged)); leadChanged = null }
   if (role && role !== roleShown) { context.push(role); roleShown = role }
   if (me?.role === 'lead' && team && (await ctxWarnStep($, `lead:${me.id}`, me.ctx?.percent, LEAD_CTX_WARN)))
     context.push(LEAD_CTX_CONTEXT(me.ctx!.percent!, me.ctx!.tokens, handoffPath(team)))
@@ -2558,6 +2605,12 @@ export const register: Register = on => {
         Object.assign(me, { role: roster.role, lead: roster.lead, cap: roster.cap })
         if (me.projectManual == null && roster.project) me.projectManual = roster.project
       }
+      // what the session wrote to its roster since it started (a new lead it followed, a limit changed on the page)
+      // outlasts the environment it was opened with: each reload read CLAUDE_OFFICE_LEAD／CAP back over it
+      else if (roster && roster.role === me.role) {
+        if (roster.lead) me.lead = roster.lead
+        if (roster.cap) me.cap = roster.cap
+      }
       loadStep = 'title'
       // a reload must not hand the session back a name it has since been renamed from
       const named = await sessionTitle($)
@@ -2658,6 +2711,7 @@ export const register: Register = on => {
             await setProject($)
           }
         }
+        await followNewLead($)
         const named = await sessionTitle($)
         if (handingTitle && (named === handingTitle.title || Date.now() - handingTitle.at > 30 * 60_000)) handingTitle = null
         if (named && !handingTitle && named !== me.title) { me.title = named; await setProject($) }
@@ -3005,7 +3059,10 @@ export const register: Register = on => {
         // question the member left here instead shows in the project overview. Once the person is talking to the
         // member themselves (a merge only they can approve), their open question keeps the member at their desk.
         const quietMember = me.role === 'member' && turnFrom !== null
-        const relay = e.reason === 'answer' && turnFrom !== null && !sentFor.has(turnFrom) && (!asks || quietMember) ? turnFrom : null
+        // a lead passing on a member's finished work comes over like a turn you started: an idle desk saying 已回覆 X hid
+        // the result you were waiting for (2026-12-09: a member's acceptance check, reported, and the person asked why not)
+        const resultToYou = me.role === 'lead' && turnFrom !== null && turnFrom !== BOARD_WAKE_FROM && turnFrom !== OFFICE_SENDER && e.reason === 'answer' && RESULT_RE.test(stripTodos(e.answer ?? ''))
+        const relay = e.reason === 'answer' && turnFrom !== null && !sentFor.has(turnFrom) && (!asks || quietMember) && !resultToYou ? turnFrom : null
         const asked = noneLeft ? { asked: null } : asks && (!quietMember || me.asked) ? { asked: { report, at } } : {}
         // a reply that went only to a teammate is marked, so the page counts just the reports you have not read; a lead's
         // reply after a member's report is the result passed on to you, so it counts as unread (it still does not walk over)
