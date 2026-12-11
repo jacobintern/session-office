@@ -1680,8 +1680,13 @@ async function heartbeat($: EngineInterface) {
   // what the page needs from the config (never the Jira email or token)
   const pub = JSON.stringify({ jiraSite: cfg.jira?.site ?? null, codex: cfg.codex !== false, tutor: cfg.tutor !== false, analyst: cfg.analyst !== false, city: cfg.city ?? null, newSessionDirs: (cfg.newSessionDirs ?? []).map(d => d.replace(/^~(?=\/|$)/, home)) })
   if (pub !== configPublished && (await putMeta($, 'config', JSON.parse(pub)))) configPublished = pub
+  // the page's 中 / EN switch, for the sessions' reply language and headings (readUiLang)
+  try {
+    const l = docsIn(await $.tool.call({ tool: 'ArtifactData', action: 'get', url: OFFICE_URL, collection: 'prefs', doc_id: 'lang' }))[0]?.data?.lang
+    if ((l === 'zh' || l === 'en') && l !== langCopied) { await $.fs.write(langPath(), JSON.stringify({ lang: l, at: Date.now() })); langCopied = l }
+  } catch { /* the page has not written it yet */ }
 }
-let configPublished = ''
+let configPublished = '', langCopied = ''
 
 async function loadConfig($: EngineInterface) {
   try { cfg = JSON.parse(await $.fs.read(`${officeDir}/config.json`)) as OfficeConfig } catch { cfg = {} }
@@ -1738,9 +1743,21 @@ async function syncJira($: EngineInterface) {
   }
 }
 
-// The heading follows `language` in config.json ("zh-TW" by default, or "en"); the page reads both.
-const DECIDE_HEADING = () => (cfg.language === 'en' ? 'Decisions for you' : '要你決定')
-const TODO_HEADING = () => (cfg.language === 'en' ? 'To-dos' : '待處理')
+// The headings follow the page's 中 / EN switch (prefs/lang, copied to lang.json by the bridge), and `language` in
+// config.json ("zh-TW" by default, or "en") until the page has been opened; the page reads both.
+let uiLang: 'zh' | 'en' = 'zh'
+const langPath = () => `${officeDir}/lang.json`
+async function readUiLang($: EngineInterface): Promise<'zh' | 'en'> {
+  try { const l = JSON.parse(await $.fs.read(langPath())).lang; if (l === 'zh' || l === 'en') return l } catch { /* page not opened yet */ }
+  return cfg.language === 'en' ? 'en' : 'zh'
+}
+// rides along with every prompt: one line, and a reply in the wrong language is what the user sees first
+// (2026-12-11: the page was in Chinese, and progress lines between tool calls came out in English)
+const LANG_CONTEXT = () => uiLang === 'en'
+  ? "# Reply language (Session Office)\nThe user's Session Office page is in English: write every word they see in English (the reply, progress lines between tool calls, what you relay from tools, skills or other sessions), whatever language those came in. The page's 中 / EN switch decides this, over any other language rule."
+  : "# Reply language (Session Office)\nThe user's Session Office page is in Chinese: write every word they see in Traditional Chinese (the reply, progress lines between tool calls, what you relay from tools, skills or other sessions), whatever language those came in, this context included. The page's 中 / EN switch decides this, over any other language rule."
+const DECIDE_HEADING = () => (uiLang === 'en' ? 'Decisions for you' : '要你決定')
+const TODO_HEADING = () => (uiLang === 'en' ? 'To-dos' : '待處理')
 // A message from another session comes in as `<cross-session-message from-name="…">`.
 // The session the person gave the work to reports to them; a teammate it
 // messages (or one that comes on its own) answers that session instead.
@@ -1783,9 +1800,9 @@ function workOut(items: Task[], from: string): string {
   })
   return `# Work out (Session Office): open tasks by member, from the task list\n${lines.join('\n')}`
 }
-const TODO_AT_COMPUTER = () => (cfg.language === 'en' ? '[you, at the computer]' : '〔等你・電腦〕')
-const TODO_DONE = () => (cfg.language === 'en' ? '✓ done: ' : '✓ 做完：')
-const TODO_REST = (n: string) => (cfg.language === 'en' ? `${n} more unchanged` : `其餘 ${n} 條沒變`)
+const TODO_AT_COMPUTER = () => (uiLang === 'en' ? '[you, at the computer]' : '〔等你・電腦〕')
+const TODO_DONE = () => (uiLang === 'en' ? '✓ done: ' : '✓ 做完：')
+const TODO_REST = (n: string) => (uiLang === 'en' ? `${n} more unchanged` : `其餘 ${n} 條沒變`)
 // The to-do list lives in a file per desk, not in the replies (2026-12-03): rewriting the whole list in every reply made
 // it only grow, and listing changes alone must not let an item vanish. So an item leaves the file only with a done or
 // dropped line in the same reply, and the reply's count of unchanged items is checked against the file at turn end.
@@ -1855,7 +1872,7 @@ function todoCheck(before: string[], after: string[], reply: string, file: strin
   if (mine.length) notes.push(`As lead, ${file} holds only what the user must do (${TODO_TAG('you')}, ${TODO_AT_COMPUTER()}). The team's work and how far it got belong on the task list: for each of these, add or update its task with the office \`task\` tool (卡住, with who it waits on, when it waits on someone), take it out of the file, and mark it in this reply as \`${TODO_TAG('no')}<item>: 改記在任務 #N\`: ${mine.map(l => l.trim()).join(' / ')}`)
   return notes.length ? `# Your to-do file and your last reply disagree (Session Office)\n${notes.join('\n')}` : ''
 }
-const TODO_TAG = (k: 'you' | 'me' | 'no') => (cfg.language === 'en' ? { you: '[you]', me: '[me]', no: '[not doing]' }[k] : { you: '〔等你〕', me: '〔我〕', no: '〔不做〕' }[k])
+const TODO_TAG = (k: 'you' | 'me' | 'no') => (uiLang === 'en' ? { you: '[you]', me: '[me]', no: '[not doing]' }[k] : { you: '〔等你〕', me: '〔我〕', no: '〔不做〕' }[k])
 const REPORT_FORMAT = (todoFile: string) => `# Report format (Session Office)\nReport once the work is all in. While your own background command or subagent still runs, the turn is not a report: end it with one line saying what you are waiting for, with no \`## ${DECIDE_HEADING()}\` and no to-do list, and write the one report when it is back. Ask earlier only a question the remaining work cannot go on without, and answer what the user just asked you now. When a reply has a choice the user must make now (between options: what to do, which way to go, an approval), collect all of them in a final section headed exactly \`## ${DECIDE_HEADING()}\`. A plain question asking for a fact or the state of things (which model, where it fails) is not a choice: ask it in the last sentence of the body and keep it out of this section; sources and links are not either: put them in the body next to what they back, never as a list at the end of the reply. The section is a numbered list (\`1.\` \`2.\` \`3.\`, never \`-\` bullets), one item per number: the question alone on the numbered line, then each option on its own indented sub-bullet labelled (a) (b) (c), with your recommendation marked by （建議） at the end of that option rather than as a separate sentence; at most 5 items, so the user can answer by number with a letter or free text ("1. a 2. <a sentence>"). Only the numbered items need a reply; anything the user must do but cannot answer yet (waiting on a review or someone else) stays out of this section, as a to-do the user need not reply to. Something the user must do in person at the computer (run a command in a terminal, store a keychain entry, press a trust or permission prompt, paste into a file) is not a question either: list it as a to-do tagged ${TODO_AT_COMPUTER()}, so on a phone it is told apart from what they can answer anywhere. An item the user skips is still open: list it again at the next wrap-up, do not chase it. When a reply wraps up a piece of work, put the to-do changes under a heading exactly \`## ${TODO_HEADING()}\`, after the rest of the reply and before \`## ${DECIDE_HEADING()}\` when there is one (not numbered; nothing in them needs a reply). The full list lives in ${todoFile}, one \`- \` line per item, tagged by who acts: ${TODO_TAG('you')} the user, but not answerable now; ${TODO_AT_COMPUTER()} the user, in person at the computer, saying why you cannot do it yourself; ${TODO_TAG('me')} you, saying what it waits for (what you can do now, do before wrapping up). Before you list an item still open whose state you can look up (an MR merged, a ticket's status, a job or a branch there), look it up; if it is done, by the user or anyone else, it is done: list it as \`${TODO_DONE()}<item>\`. Only these tags; ${TODO_TAG('no')} is never kept in the file. Bring the file up to date at each wrap-up (when an item's state changes, keep its opening words and add the new state after them: the file is matched on them), and in the reply list only what changed: a new item, one whose state changed, \`${TODO_DONE()}<item>\` for one done, \`${TODO_TAG('no')}<item>: <why>\` for one dropped; then one line ${TODO_REST('N')}, N being the items left in the file that the reply did not list. An item leaves the file only with such a done or dropped line in that reply. Keep out of the file and the reply: a standing rule or condition; what the user already answered under \`## ${DECIDE_HEADING()}\` (do not repeat their choice as ${TODO_TAG('no')}); a wait on someone outside the team (a reply, a review) after the reply that first lists it, saying who will report back (it stays in the file). With nothing in the file and nothing changed, say so in one line. Do not leave such questions in the conclusion or the details, and put nothing after this section. Leave the heading out when there is nothing to decide. The Session Office page finds these headings to show the to-dos and the decisions as blocks of their own.`
 
 // Codex: every Codex call logs the account's limits in its rollout file
@@ -2382,8 +2399,9 @@ async function turnContext($: EngineInterface, text: string, base: string[]): Pr
   // or a change to its text, as the role rules are; in between one line points back to it (2026-12-07: ~130 copies of
   // it, ~190k tokens, in a lead's context over five hours, most riding on its members' reports)
   if (me && (me.id !== shownFor || (await lastCompactAt($)) > shownSince)) { boardShown = roleShown = ''; reportShown.clear(); shownFor = me.id; shownSince = Date.now() }
+  uiLang = await readUiLang($)
   const format = memberErrand ? MEMBER_REPORT(me!.lead!) : REPORT_FORMAT(me ? todoPath(me.id) : 'your to-do file')
-  const context = [...base, reportShown.has(format) ? REPORT_SAME(format) : format]
+  const context = [...base, ...(memberErrand ? [] : [LANG_CONTEXT()]), reportShown.has(format) ? REPORT_SAME(format) : format]
   reportShown.add(format)
   // a reload between a turn's end and this prompt lost the drift note from memory: it waits in a file too
   if (!todoDrift && me) todoDrift = await $.fs.read(todoDriftPath(me.id)).catch(() => '')

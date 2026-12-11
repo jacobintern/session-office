@@ -9,6 +9,12 @@ under **Unreleased**.
 
 ### Changed
 
+- A desk's project board now opens folded; click its heading to read
+  the cards.
+- Sessions now reply in the page's language: pressing the 中 / EN switch
+  tells every desk, from its next turn, to write in Traditional Chinese or
+  English, progress lines included, and its headings follow. Until the
+  switch is pressed, `language` in `config.json` decides as before.
 - A lead's reply that passes on a member's finished work (done, passed,
   merged) now comes over as 等你回覆, like a turn you started, instead of
   resting as 已回覆 <member>. Progress messages and the office's own notices
@@ -71,6 +77,12 @@ under **Unreleased**.
 
 ### Fixed
 
+- The English tutor no longer loses what you asked when a request fails: the
+  question stays with the reason under it, paragraphs that did not come back say
+  why instead of 翻譯中… for good (also when Claude is not reachable from the
+  page), and a new translation keeps the earlier questions on screen, above a
+  divider saying the tutor no longer remembers them. On a phone, results seemed
+  to vanish.
 - A lead waiting on its members (its report held) no longer shows 暫停 on the
   page: nothing is running then, and pausing dropped the held report.
 - A user's message that quotes the office's `<session-office-context>` tag

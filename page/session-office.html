@@ -270,6 +270,9 @@
   .tpair .note { font-size: .8rem; color: var(--muted); overflow-wrap: anywhere; }
   .tpair .copy, .tq .copy { justify-self: start; font: inherit; font-size: .75rem; background: none; border: 1px solid var(--line); border-radius: 4px; color: var(--muted); padding: 2px 8px; cursor: pointer; }
   .tq { display: grid; gap: 6px; }
+  #t-old:empty { display: none; }
+  .tsep { display: flex; align-items: center; gap: 10px; font-size: .78rem; color: var(--muted); }
+  .tsep::before, .tsep::after { content: ''; flex: 1; border-top: 1px dashed var(--muted); }
   #t-form textarea, #u-form textarea, #c-form textarea { flex-basis: 100%; }
   #c-form .cwd { display: flex; align-items: center; gap: 6px; flex-basis: 100%; min-width: 0; font-size: .8rem; color: var(--muted); }
   #c-form .cwd input { flex: 1; min-width: 0; font: inherit; font-family: var(--mono); font-size: .8rem; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); }
@@ -453,7 +456,7 @@
         <div class="sent" id="m-sent" hidden></div>
         <div class="meta" id="m-meta"></div>
         <details class="hist" id="m-hist" hidden><summary></summary><div id="m-hist-list"></div></details>
-        <details class="board" id="m-board" open hidden><summary id="m-board-sum"></summary><div class="notes" id="m-board-list"></div><form class="board-form" id="m-board-form"><textarea id="m-board-text" rows="2" maxlength="1000"></textarea><button type="submit" id="m-board-post"></button></form></details>
+        <details class="board" id="m-board" hidden><summary id="m-board-sum"></summary><div class="notes" id="m-board-list"></div><form class="board-form" id="m-board-form"><textarea id="m-board-text" rows="2" maxlength="1000"></textarea><button type="submit" id="m-board-post"></button></form></details>
       </div>
       <div class="shots" id="m-shots" hidden></div>
       <form class="reply" id="m-form"><textarea id="m-reply" rows="2" maxlength="20000" placeholder="回覆或下一步…（Enter 送出，Shift+Enter 換行，截圖可直接貼上）"></textarea><button type="submit" id="m-send">送出</button><button type="button" class="ghost" id="m-pause" hidden>暫停</button><button type="button" class="ghost" id="m-more" aria-label="更多">⋯</button></form>
@@ -487,6 +490,7 @@
       <div class="body">
         <div class="tword" id="t-word" hidden></div>
         <div class="line" id="t-empty">貼上要翻的文字按「逐段翻譯」，會一段原文、一段譯文對照列出來。對翻譯有疑問，或想知道某句英文怎麼說，打問題按「問老師」。</div>
+        <div class="tpairs" id="t-old"></div>
         <div class="tpairs" id="t-pairs"></div>
         <div class="tpairs" id="t-chat"></div>
         <div class="sent" id="t-state" hidden></div>
@@ -583,6 +587,7 @@
   // Traditional Chinese or English: the viewer's choice from the header button
   // (kept in this browser), else the browser's language. Session replies are not
   // translated; the fixed texts the office mod writes are (see trMod).
+  const LANG_CHOSEN = (() => { try { const v = localStorage.getItem('lang'); return v === 'zh' || v === 'en'; } catch (e) { return false; } })();
   const LANG = (() => { try { const v = localStorage.getItem('lang'); if (v === 'zh' || v === 'en') return v; } catch (e) {} return /^zh/i.test(navigator.language || '') ? 'zh' : 'en'; })();
   const I18N = {
     zh: {
@@ -607,7 +612,7 @@
       tutorPh: '要翻譯的文字或問題（Enter 換行，⌘/Ctrl+Enter 逐段翻譯）', tutorGo: '逐段翻譯', tutorAsk: '問老師', tutorStop: '停止',
       tutorCopy: '複製', tutorCopyAll: '複製全部譯文', tutorCopied: '已複製', tutorNote: '小提醒：', tutorYouAsked: '你問：',
       tutorThinking: '老師想一下…', tutorRow: '翻譯中…', tutorMissing: '有幾段沒翻到，可以把那幾段再貼一次。', tutorTrunc: '太長被截斷了，後面的段落請分批貼。',
-      tutorOff: '這裡叫不到 Claude（要在 claude.ai 上開這個頁面）。', tutorDenied: '這個頁面沒有被允許使用 Claude。重新整理後再按一次，會再問你一次。',
+      tutorSep: '以下是新的翻譯，老師不記得上面的對話', tutorOff: '這裡叫不到 Claude（要在 claude.ai 上開這個頁面）。', tutorDenied: '這個頁面沒有被允許使用 Claude。重新整理後再按一次，會再問你一次。',
       tutorRate: 'Claude 的用量或次數到上限了，等一下再試。', wordTag: '今日一字', wordHead: '今日一字', wordEx: '例句：', wordMiss: '常見誤用：', wordPast: '之前的字（{n}）', wordMaking: '老師在挑今天的字…', wordNone: '今天的字還沒挑好，下次打開再試。', tutorFail: '沒有完成（{code}），可以再按一次。',
       analyst: '用量分析師', analystHint: '照最近的消耗速度預估額度，數字由橋接每分鐘記一次', analystPh: '問分析師，例如「哪個 session 最燒」「要不要先交接」（Enter 送出，Shift+Enter 換行）', analystAsk: '問分析師',
       cxTitle: '問 Codex', cxHint: '唯讀：只查不改檔；在背景跑，答案會回到這裡', cxPh: '問 Codex，例如「這個 repo 的金流 callback 在哪裡處理」（Enter 送出，Shift+Enter 換行）', cxCwd: '資料夾', cxNew: '新對話', cxStop: '停止', cxPending: '排隊中…', cxRunning: 'Codex 查資料中…（{s}）', cxFailed: '失敗：{e}', cxCancelled: '已停止', cxCancelling: '停止中…', cxNewNext: '下一題會開新對話', cxFollow: '接續上一題（{cwd}）', cxFresh: '新對話（{cwd}）', cxNoBridge: '橋接沒在跑，問題會排隊到它回來', evGuard: '警衛', evTitle: '警衛：最近事件', evHint: '每個 session 的載入、收到指令、狀態和專案改變；完整紀錄在這台 Mac 的 ~/.claude/office/events.log', evFilter: '只看', evAll: '全部 session', evEmpty: '還沒有事件。橋接會把 ~/.claude/office/events.log 最近 100 筆同步到這裡。', evLoad: '重新載入：專案 {p}', evNoProject: '重新載入：沒有專案', evInstr: '收到指令「{x}」', evState: '{a} → {b}', evProject: '專案 {a} → {b}', evFailed: '指令沒送到：{x}', evNone: '（無）', evWake: '{b} 貼了新卡，叫醒 {a} 去讀', evTask: '任務 #{n}「{t}」→ {s}', evHire: '{a} 找了 {b}', evDismiss: '解散 {b}', routedNote: '（頁面已把第 {items} 題的回覆直接送到「{who}」，不用再轉達；成員約半分鐘內會收到，在那之前它說沒收到是正常的。）', routedText: '我在「{lead}」那桌回覆了要你執行的這題：\n題目：{q}\n我的回答：{a}', evForward: '把 {a} 沒交出去的問題轉給 {b}', evCtxWarn: '{a} 的對話用到 {p}%，通知 {b} 換人接手', routeMissed: '第 {items} 題的回覆要直接送到「{who}」，但對不上：{why}。補上題號（例如「1. a」）再送；再按一次送出就只交給這桌。', routeNoNumber: '回覆裡沒有題號', noNumber: '有 {n} 題，這個回覆沒寫題號，它分不出是哪一題。補上題號（例如「1. a 2. b」）再送；再按一次送出就照原樣送。', routeNoDesk: '那桌現在不在線上', ovHead: '專案', ovWrap: '收尾', ovWrapSure: '確定收尾？', ovWrapHint: '請組長收尾：盤點任務和 MR、沒做完的寫交接、回顧、解散成員；按兩下才會送出', wrapText: '收尾這個專案', ovDone: '{d}/{t} 完成', ovNoTasks: '還沒有任務', ovPlanning: '組長規劃中', ovAsks: '要你決定（點一下打開回覆）', ovDesk: '到電腦前再做', ovDeskHint: '{who} 的待處理：只有你本人在電腦前做得了', ovAskHint: '打開 {who} 回覆', ovStuckOthers: '卡住（等別人）', ovPlan: '計畫：{d}/{t} 達成', ovDev: '⚠ 偏離 {n} 次', ovFmt: '格式 {n} 次', todoHead: '待處理', todoAskHint: '要交代或請教這條：輸入框帶入它的代號，送出時頁面會把原文附給它', todoAskPrefix: '{r}：', todoRef: '待{n}', todoRefNote: '（{r} 是待處理「{t}」）', todoMark: '✓ 好了', todoMarkHint: '標記這條已處理：不會叫醒它，那桌下次收到你的訊息時會用「✓ 做完」移掉', todoUnmark: '取消', todoUnmarkHint: '取消標記（它還沒移掉之前都可以取消）', todoAll: '目前全部 {n} 條', todoNone: '目前沒有待處理', devPlan: '沒照計畫', devFmt: '格式', ovDevHead: '偏離紀錄（近 7 天，Session Office 抓到並提醒過的）', devKind: { leadHandsOn: '組長自己動手', leadSoloReply: '組長長篇回覆沒派工', todoDrift: '待辦對不上', memberQuiet: '成員沒消息', memberStopped: '成員停下來沒回報', selfVerify: '實作者想自己驗收' }, ovClear: '沒卡', ovWaitYou: '等你 {n} 件', ovWait: '（等 {w}，{d}）', cxEmpty: '還沒問過。問題會交給橋接在背景用 `codex exec` 唯讀模式回答，三天後自動清掉。',
@@ -655,7 +660,7 @@
       tutorPh: 'Text to translate, or a question (Enter for a new line, ⌘/Ctrl+Enter to translate)', tutorGo: 'Translate', tutorAsk: 'Ask', tutorStop: 'Stop',
       tutorCopy: 'Copy', tutorCopyAll: 'Copy all translations', tutorCopied: 'Copied', tutorNote: 'Tip: ', tutorYouAsked: 'You asked: ',
       tutorThinking: 'Thinking…', tutorRow: 'Translating…', tutorMissing: 'Some paragraphs came back empty; paste them again.', tutorTrunc: 'Cut short: paste the rest in a second batch.',
-      tutorOff: 'Claude is not reachable here (open this page on claude.ai).', tutorDenied: 'This page is not allowed to use Claude. Reload and try again to be asked once more.',
+      tutorSep: 'A new translation from here; the tutor does not remember the conversation above.', tutorOff: 'Claude is not reachable here (open this page on claude.ai).', tutorDenied: 'This page is not allowed to use Claude. Reload and try again to be asked once more.',
       tutorRate: 'Claude’s usage or rate limit is reached; try again later.', wordTag: 'Word of the day', wordHead: 'Word of the day', wordEx: 'Example: ', wordMiss: 'Often misused: ', wordPast: 'Earlier words ({n})', wordMaking: 'Picking today’s word…', wordNone: 'Today’s word is not ready; try again next time.', tutorFail: 'Did not finish ({code}); try again.',
       analyst: 'Usage analyst', analystHint: 'Forecasts your limits from the recent burn rate; the bridge records a reading every minute', analystPh: 'Ask the analyst, e.g. “which session burns most”, “should I hand off now” (Enter sends, Shift+Enter for a new line)', analystAsk: 'Ask',
       cxTitle: 'Ask Codex', cxHint: 'Read-only: it looks, it does not edit; runs in the background and answers here', cxPh: 'Ask Codex, e.g. “where does this repo handle the payment callback” (Enter sends, Shift+Enter for a new line)', cxCwd: 'Folder', cxNew: 'New chat', cxStop: 'Stop', cxPending: 'Queued…', cxRunning: 'Codex is looking… ({s})', cxFailed: 'Failed: {e}', cxCancelled: 'Stopped', cxCancelling: 'Stopping…', cxNewNext: 'The next question starts a new chat', cxFollow: 'Follows up ({cwd})', cxFresh: 'New chat ({cwd})', cxNoBridge: 'The bridge is not running; questions wait until it is back', evGuard: 'Guard', evTitle: 'Guard: recent events', evHint: "Each session's loads, instructions taken, state and project changes; the full log is ~/.claude/office/events.log on this Mac", evFilter: 'Show', evAll: 'All sessions', evEmpty: 'No events yet. The bridge copies the last 100 lines of ~/.claude/office/events.log here.', evLoad: 'Reloaded: project {p}', evNoProject: 'Reloaded: no project', evInstr: 'Took the instruction “{x}”', evState: '{a} → {b}', evProject: 'Project {a} → {b}', evFailed: 'Instruction not delivered: {x}', evNone: '(none)', evWake: '{b} posted a card; woke {a} to read it', evTask: 'Task #{n} “{t}” → {s}', evHire: '{a} hired {b}', evDismiss: 'Dismissed {b}', routedNote: '(The page sent the answer to item {items} straight to "{who}"; no need to relay it. It reaches the member within about half a minute, so a member that says it has nothing before then is not missing it.)', routedText: 'I answered this item for you to carry out, at "{lead}":\nQuestion: {q}\nMy answer: {a}', evForward: 'Forwarded the question {a} left to {b}', evCtxWarn: "{a}'s conversation is at {p}%; told {b} to hand it over", routeMissed: 'The answer to item {items} should go straight to "{who}", but it could not be matched: {why}. Add the item number (e.g. "1. a") and send again; press send once more to give it to this desk only.', routeNoNumber: 'the reply has no item number', noNumber: 'There are {n} items and this reply names none, so the desk cannot tell which one it answers. Add the item numbers (e.g. "1. a 2. b") and send again; press send once more to send it as it is.', routeNoDesk: 'that desk is not online', ovHead: 'Projects', ovWrap: 'Wrap up', ovWrapSure: 'Wrap up?', ovWrapHint: 'Ask the lead to wrap up: take stock of tasks and MRs, hand off what is left, run a retrospective, dismiss the members; click twice to send', wrapText: 'Wrap up this project', ovDone: '{d}/{t} done', ovNoTasks: 'no tasks yet', ovPlanning: 'the lead is planning', ovAsks: 'For you to decide (click to answer)', ovDesk: 'At the computer', ovDeskHint: "From {who}'s to-dos: only you can do it, at the computer", ovAskHint: 'Open {who} to answer', ovStuckOthers: 'Stuck (waiting on others)', ovPlan: 'Plan: {d}/{t} done', ovDev: '⚠ {n} off-plan', ovFmt: '{n} format slips', todoHead: 'To-dos', todoAskHint: 'Something to tell or ask about this one: the reply box starts with its tag, and the page adds the item itself when you send', todoAskPrefix: '{r}: ', todoRef: 'T{n}', todoRefNote: '({r} is the to-do “{t}”)', todoMark: '✓ Done', todoMarkHint: 'Mark this one done: the desk is not woken; it drops the item with "✓ done" the next time you message it', todoUnmark: 'Undo', todoUnmarkHint: 'Unmark it (possible until the desk drops it)', todoAll: 'All {n} now', todoNone: 'Nothing on the list now', devPlan: 'Off the plan', devFmt: 'Format', ovDevHead: 'Off the rules (last 7 days, caught and reminded by Session Office)', devKind: { leadHandsOn: 'lead did it itself', leadSoloReply: 'lead answered at length without dispatching', todoDrift: 'to-do list out of step', memberQuiet: 'member went quiet', memberStopped: 'member stopped without reporting', selfVerify: 'builder tried to verify its own work' }, ovClear: 'nothing stuck', ovWaitYou: '{n} waiting on you', ovWait: ' (waiting on {w}, {d})', cxEmpty: 'Nothing asked yet. The bridge answers in the background with `codex exec`, read-only; answers are cleared after three days.',
@@ -2066,7 +2071,7 @@
     modalUnread = new Set(desks.get(id) ? unreadOf(desks.get(id)).map(h => h.at) : []);
     { const w = document.getElementById('m-route-warn'); w.hidden = true; delete w.dataset.for; }
     try { mReply.value = drafts[id] || ''; } catch (e) {}
-    modal.hidden = false; histEl.open = false; fireReset(); modelReset(); projectEditing = false; projectEdit.hidden = true; document.querySelector('#modal .panel').classList.remove('more'); fillModal(); renderShots(); watchBoard(desks.get(id));
+    modal.hidden = false; histEl.open = false; document.getElementById('m-board').open = false; fireReset(); modelReset(); projectEditing = false; projectEdit.hidden = true; document.querySelector('#modal .panel').classList.remove('more'); fillModal(); renderShots(); watchBoard(desks.get(id));
     setTimeout(() => mReply.focus(), 0);
   }
   function closeModal() {
@@ -2729,12 +2734,13 @@
   // one call at a time, with a Stop button; failures are told, never retried
   async function tutorRun(job) {
     const sample = await getSample();
-    if (!sample) { tutorSay(tt('tutorOff')); return; }
+    if (!sample) { tutorSay(tt('tutorOff')); return false; }
     tutorBusy = true; tutorCtl = new AbortController();
     tGo.disabled = tAsk.disabled = true; tStop.hidden = false; tutorSay(tt('tutorThinking'));
     try { await job(sample, tutorCtl.signal); }
     catch (e) { if (e?.code !== 'cancelled') tutorSay(tutorError(e)); else tutorSay(''); }
     finally { tutorBusy = false; tutorCtl = null; tGo.disabled = tAsk.disabled = false; tStop.hidden = true; }
+    return true;
   }
   tStop.addEventListener('click', () => tutorCtl?.abort());
   // ---- word of the day (2026-12-08): one English word a day, picked when the tutor is first opened that day ----
@@ -3076,8 +3082,10 @@
       fillPair(p); return row;
     }));
   }
+  // the rows still waiting when a run ends say why, instead of 翻譯中… for good
+  const unfilled = msg => tutorPairs.forEach(p => { if (!p.dst) { p.miss = msg || '—'; if (p.el) fillPair(p); } });
   function fillPair(p) {
-    p.el.dst.textContent = p.dst || tt('tutorRow'); p.el.dst.classList.toggle('wait', !p.dst);
+    p.el.dst.textContent = p.dst || p.miss || tt('tutorRow'); p.el.dst.classList.toggle('wait', !p.dst);
     p.el.note.textContent = p.note ? tt('tutorNote') + p.note : ''; p.el.note.hidden = !p.note; p.el.copy.hidden = !p.dst;
     tCopy.hidden = !tutorPairs.some(q => q.dst);
   }
@@ -3085,7 +3093,13 @@
     ev.preventDefault();
     const paras = paragraphs(tText.value);
     if (!paras.length || tutorBusy) return;
-    tutorPairs = paras.map(src => ({ src, dst: '', note: '' })); tutorTurns = []; tChat.replaceChildren();
+    tutorPairs = paras.map(src => ({ src, dst: '', note: '' })); tutorTurns = [];
+    // earlier questions stay on screen above the new translation, under one divider: Claude's context starts over
+    if (tChat.children.length) {
+      const old = document.getElementById('t-old');
+      old.append(...tChat.children);
+      if (!old.lastElementChild?.classList.contains('tsep')) { const sep = document.createElement('div'); sep.className = 'tsep'; sep.textContent = tt('tutorSep'); old.append(sep); }
+    }
     renderPairs(); tText.value = '';
     const prompt = [
       TUTOR_ROLE + ' Translate each numbered paragraph below.',
@@ -3110,10 +3124,13 @@
           const lines = (pending + delta).split('\n'); pending = lines.pop(); lines.forEach(take);
         } });
         take(pending);
-        tutorSay(r.truncated ? tt('tutorTrunc') : tutorPairs.some(p => !p.dst) ? tt('tutorMissing') : '');
+        const miss = r.truncated ? tt('tutorTrunc') : tutorPairs.some(p => !p.dst) ? tt('tutorMissing') : '';
+        unfilled(miss); tutorSay(miss);
       } catch (e) {
-        // nothing came back: the text goes back in the box, so 再按一次 needs no pasting again
-        if (!tutorPairs.some(p => p.dst)) { tText.value = paras.join('\n\n'); tutorPairs = []; renderPairs(); }
+        // the paragraphs stay on screen with the reason on each empty one; when nothing came back
+        // the text also goes back in the box, so 再按一次 needs no pasting again
+        unfilled(e?.code === 'cancelled' ? '' : tutorError(e));
+        if (!tutorPairs.some(p => p.dst)) tText.value = paras.join('\n\n');
         throw e;
       }
     });
@@ -3129,13 +3146,21 @@
     const asked = document.createElement('div'); asked.className = 'line'; asked.textContent = tt('tutorYouAsked') + q;
     const ans = document.createElement('div'); ans.className = 'report';
     item.append(asked, ans); tChat.append(item); renderPairs(); tText.value = '';
+    // no answer: the question leaves Claude's context (so the next one is not two questions in a row) and the reason shows under it
+    const askFailed = msg => { tutorTurns.pop(); if (!ans.textContent) { ans.className = 'line'; ans.textContent = msg; } };
     item.scrollIntoView({ block: 'nearest' });
     tutorRun(async (sample, signal) => {
-      const { text } = await sample([{ role: 'user', content: rules }, ...tutorTurns.slice(-12)], {
-        signal, cache: false, onText: ({ text }) => { tutorSay(''); renderReport(ans, text); },
-      });
-      tutorTurns.push({ role: 'assistant', content: text });
-    });
+      try {
+        const { text } = await sample([{ role: 'user', content: rules }, ...tutorTurns.slice(-12)], {
+          signal, cache: false, onText: ({ text }) => { tutorSay(''); renderReport(ans, text); },
+        });
+        tutorTurns.push({ role: 'assistant', content: text });
+      } catch (e) {
+        // the question stays with the reason under it; it leaves Claude's context so the next one is not two questions in a row
+        askFailed(e?.code === 'cancelled' ? '—' : tutorError(e));
+        throw e;
+      }
+    }).then(ran => { if (!ran) askFailed(tt('tutorOff')); });
   });
   // ---- the usage analyst: burn-rate forecast of your limits, cost per session, and questions about them ----
   // The history is meta/usage (the bridge's samples: f/w = 5-hour/weekly % used,
@@ -3534,7 +3559,7 @@
   // Every live subscription, reopened together when one dies: the store retries a lost
   // network by itself, but once the host stops answering it ends the listener with one
   // `unavailable` error, and a fresh onSnapshot is the only way back (db.d.ts).
-  let unsubs = [], reconnectTimer = null;
+  let unsubs = [], reconnectTimer = null, langSaved = false;
   function subscribeAll() {
     const d = db, sub = (ref, name, onNext) => unsubs.push(ref.onSnapshot(snap => { if (!snap.metadata || !snap.metadata.fromCache) linkUp(); onNext(snap); }, e => onLinkError(name, e)));
     sub(d.doc('meta/jira'), 'jira doc', snap => { jira = snap.exists && !DEMO ? snap.data() : null; if (!snap.exists) jMeta.textContent = tt('notSynced'); renderJira(); });
@@ -3547,6 +3572,14 @@
     if (officeCfg?.tutor !== false) sub(d.collection('words'), 'words', snap => { wordsDocs = snap.docs.filter(x => x.exists).map(x => ({ date: x.id, ...x.data() })).sort((a, b) => b.date.localeCompare(a.date)); if (!tutor.hidden) renderWord(); });
     sub(d.doc('meta/usage'), 'usage doc', snap => { usageDoc = snap.exists ? snap.data() : null; if (!analyst.hidden) renderAnalyst(); });
     sub(d.doc('meta/config'), 'config doc', snap => { officeCfg = snap.exists ? snap.data() : null; applyConfig(); });
+    // the 中 / EN switch reaches the sessions (their reply language and headings) through prefs/lang: a page whose
+    // viewer pressed the switch (it reloads the page) writes it once per load. A language only guessed from the browser
+    // is never written: a headless check or a thumbnail capture in English would turn every desk to English.
+    sub(d.doc('prefs/lang'), 'language pref', snap => {
+      if (langSaved || DEMO || !LANG_CHOSEN) return;
+      langSaved = true;
+      if (!snap.exists || snap.data().lang !== LANG) d.doc('prefs/lang').set({ lang: LANG, at: now() }).catch(e => console.warn('language save failed', e));
+    });
     sub(d.doc('meta/bridge'), 'bridge heartbeat', snap => { bridgeSeenAt = snap.exists ? (snap.data().seenAt || 0) : 0; judgeBridge(); });
     sub(d.collection('requests').orderBy('at', 'desc').limit(10), 'requests', snap => {
       renderRequests(snap.docs.filter(x => x.exists).map(x => ({ id: x.id, ...x.data() })));

@@ -150,7 +150,7 @@ one-line notice only when one fails.
 | `analyst` | `false` hides the usage analyst |
 | `city` | `{ "lat", "lng" }` for sunrise and sunset outside the window |
 | `newSessionDirs` | folders offered when opening a new session from the page |
-| `language` | `"zh-TW"` (default) or `"en"`: the heading sessions use for decisions (`## 要你決定` / `## Decisions for you`). The page itself follows the browser's language, with a 中 / EN switch in the header |
+| `language` | `"zh-TW"` (default) or `"en"`: the language sessions reply in, and their headings (`## 要你決定` / `## Decisions for you`), until someone presses the page's 中 / EN switch. From then on the switch decides, for every desk. The page itself follows the browser's language until the switch is pressed |
 
 Only `jira.site`, `codex`, `tutor`, `analyst`, `city` and `newSessionDirs` reach the page (as
 `meta/config`); the Jira email and token stay on your machine.

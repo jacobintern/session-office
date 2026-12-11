@@ -119,7 +119,7 @@ session ─(office mod)→ ~/.claude/office/desks/<id>.json
 | `analyst` | 設成 `false` 會隱藏用量分析師 |
 | `city` | `{ "lat", "lng" }`，用來計算窗外的日出日落 |
 | `newSessionDirs` | 從頁面開新 session 時可選的資料夾 |
-| `language` | `"zh-TW"`（預設）或 `"en"`：session 列出待決事項時用的標題（`## 要你決定` / `## Decisions for you`）。頁面本身跟隨瀏覽器語言，右上角可以切換中 / EN |
+| `language` | `"zh-TW"`（預設）或 `"en"`：在有人按過頁面右上角的中 / EN 之前，session 回覆用的語言與標題（`## 要你決定` / `## Decisions for you`）。按過之後由那個切換決定，所有桌一起換。頁面本身在按切換前跟隨瀏覽器語言 |
 
 只有 `jira.site`、`codex`、`tutor`、`analyst`、`city`、`newSessionDirs` 會送到頁面（存在 `meta/config`）；Jira 的 email 和 token 只留在你的電腦上。
 
