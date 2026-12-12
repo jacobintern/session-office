@@ -107,6 +107,9 @@ type AskQuestion = { question: string; header: string; multiSelect: boolean; opt
 type StoredDoc = { version?: number; data: Record<string, unknown> }
 
 let home = ''
+// where a file the user asked for goes, and how to name it to them: the container edition mounts a folder of their
+// computer and sets both (CLAUDE_OFFICE_OUTBOX inside, CLAUDE_OFFICE_OUTBOX_HOST as their computer sees it)
+let outbox = '', outboxShown = ''
 // CLAUDE_OFFICE_DIR runs a second, separate office (its own desks, config and page) for
 // testing the mod without touching the one in use; ~/.claude/office when not set
 let officeDir = ''
@@ -812,6 +815,7 @@ const stripTodos = (reply: string) => { const heads = [...reply.matchAll(/^[ \t]
 let toldLead = false                        // a member sent its lead a message in the running turn
 let todoBefore: string[] | null = null      // the desk's to-do file when the person's prompt came in; null when the reply is not checked
 let todoDrift = ''                          // where the last reply and the to-do file disagreed; told at the next prompt
+let localFiles = ''                         // the files on this computer the last reply sent the user to; told at the next prompt
 let handsOn: string[] = []                  // a lead's own Bash/Edit/Write/Read/Grep calls since its last prompt (office files aside)
 let leadDispatched = false                  // the lead's running turn hired someone or sent a member a message
 let leadSoloReply = 0                       // length of the lead's last long reply to the user that gave nothing out; told at its next prompt
@@ -1473,7 +1477,7 @@ const DEVIATIONS = 'deviations'
 // each check counts from its last fix: what it caught before was partly false alarms, already known as such (2026-12-07:
 // 12 "member went quiet" about one member waiting on its own MR watch, and one selfVerify counted twice)
 const DEVIATION_SINCE: Record<string, number> = { memberQuiet: Date.parse('2026-12-07T12:35:00Z'), selfVerify: Date.parse('2026-12-07T12:35:00Z') }
-const DEVIATION_KINDS = ['leadHandsOn', 'leadSoloReply', 'todoDrift', 'memberQuiet', 'memberStopped', 'selfVerify']
+const DEVIATION_KINDS = ['leadHandsOn', 'leadSoloReply', 'todoDrift', 'localFile', 'memberQuiet', 'memberStopped', 'selfVerify']
 const DEVIATION_DAYS = 7
 const deviationsWritten: Record<string, string> = {}
 let deviationsAt = 0
@@ -1809,6 +1813,25 @@ const TODO_REST = (n: string) => (uiLang === 'en' ? `${n} more unchanged` : `其
 const todoPath = (id: string) => `${officeDir}/todos/${id}.md`
 const todoSnapPath = (id: string) => `${officeDir}/todos/${id}.before.json`   // the file when the running turn's prompt came in
 const todoDriftPath = (id: string) => `${officeDir}/todos/${id}.drift.txt`    // what to tell the desk at its next prompt
+// ---- files a reply sends the user to. They read replies on the page, often on a phone, and in the container edition
+// their computer cannot see the session's files at all (2026-12-12: 7 of 66 replies pointed to a handoff .md or a file
+// in ~/Downloads, one said the text was on the clipboard). A file they asked for goes in the outbox, which is allowed.
+const localFilesPath = (id: string) => `${officeDir}/todos/${id}.files.txt`
+const tilde = (p: string) => home && (p === home || p.startsWith(home + '/')) ? '~' + p.slice(home.length) : p
+const LOCAL_FILE_RE = /(?<![\w./~-])(?:~|\/Users\/[^/\s`'"]+|\/home\/[^/\s`'"]+|\/work|\/private\/tmp|\/tmp|\/var\/folders)\/[^\s`'"()<>，。、；：「」）]*?\.(?:md|html?|xlsx?|csv|tsv|pdf|png|jpe?g|gif|txt|docx?|pptx?|patch|diff|zip)(?![\w.])/gi
+function localFilesIn(answer: string, allowed: string[]): string[] {
+  const found = new Set<string>()
+  for (const m of answer.matchAll(LOCAL_FILE_RE)) {
+    const p = m[0]
+    if (allowed.some(a => a && (p === a || p.startsWith(a + '/')))) continue
+    // agent settings, rules and memory are talked about, not handed over; the office's handoff files are handed over
+    if (/\/\.claude\//.test(p) && !/\/\.claude\/office\/handoffs\//.test(p)) continue
+    if (/(?:^|\/)(?:CLAUDE|AGENTS|GEMINI|SKILL|MEMORY)\.md$/i.test(p)) continue
+    found.add(p)
+  }
+  return [...found]
+}
+const LOCAL_FILE_CONTEXT = (paths: string[]) => `# Files in your last reply (Session Office)\nYour last reply sent the user to ${paths.length > 1 ? 'files' : 'a file'} on this computer: ${paths.slice(0, 5).map(p => `\`${p}\``).join(', ')}. They read replies on the page, often on a phone, and may not be at this computer, or cannot see its files at all (the container edition). In this reply, give them what they need from it (the rows, the numbers, the conclusion), or the link to an Artifact you publish for a long document. A file they asked for goes in ${outboxShown}; if that is what it was, move it there and say so in a line.`
 // items the user ticked as done on the page (a list of item lines), copied from the desk's document by the bridge (2026-12-08:
 // "待處理要怎麼讓 agent 知道其實已經處理了，或是我處理好了")
 const todoMarksPath = (id: string) => `${officeDir}/todos/${id}.marks.json`
@@ -1873,7 +1896,7 @@ function todoCheck(before: string[], after: string[], reply: string, file: strin
   return notes.length ? `# Your to-do file and your last reply disagree (Session Office)\n${notes.join('\n')}` : ''
 }
 const TODO_TAG = (k: 'you' | 'me' | 'no') => (uiLang === 'en' ? { you: '[you]', me: '[me]', no: '[not doing]' }[k] : { you: '〔等你〕', me: '〔我〕', no: '〔不做〕' }[k])
-const REPORT_FORMAT = (todoFile: string) => `# Report format (Session Office)\nReport once the work is all in. While your own background command or subagent still runs, the turn is not a report: end it with one line saying what you are waiting for, with no \`## ${DECIDE_HEADING()}\` and no to-do list, and write the one report when it is back. Ask earlier only a question the remaining work cannot go on without, and answer what the user just asked you now. When a reply has a choice the user must make now (between options: what to do, which way to go, an approval), collect all of them in a final section headed exactly \`## ${DECIDE_HEADING()}\`. A plain question asking for a fact or the state of things (which model, where it fails) is not a choice: ask it in the last sentence of the body and keep it out of this section; sources and links are not either: put them in the body next to what they back, never as a list at the end of the reply. The section is a numbered list (\`1.\` \`2.\` \`3.\`, never \`-\` bullets), one item per number: the question alone on the numbered line, then each option on its own indented sub-bullet labelled (a) (b) (c), with your recommendation marked by （建議） at the end of that option rather than as a separate sentence; at most 5 items, so the user can answer by number with a letter or free text ("1. a 2. <a sentence>"). Only the numbered items need a reply; anything the user must do but cannot answer yet (waiting on a review or someone else) stays out of this section, as a to-do the user need not reply to. Something the user must do in person at the computer (run a command in a terminal, store a keychain entry, press a trust or permission prompt, paste into a file) is not a question either: list it as a to-do tagged ${TODO_AT_COMPUTER()}, so on a phone it is told apart from what they can answer anywhere. An item the user skips is still open: list it again at the next wrap-up, do not chase it. When a reply wraps up a piece of work, put the to-do changes under a heading exactly \`## ${TODO_HEADING()}\`, after the rest of the reply and before \`## ${DECIDE_HEADING()}\` when there is one (not numbered; nothing in them needs a reply). The full list lives in ${todoFile}, one \`- \` line per item, tagged by who acts: ${TODO_TAG('you')} the user, but not answerable now; ${TODO_AT_COMPUTER()} the user, in person at the computer, saying why you cannot do it yourself; ${TODO_TAG('me')} you, saying what it waits for (what you can do now, do before wrapping up). Before you list an item still open whose state you can look up (an MR merged, a ticket's status, a job or a branch there), look it up; if it is done, by the user or anyone else, it is done: list it as \`${TODO_DONE()}<item>\`. Only these tags; ${TODO_TAG('no')} is never kept in the file. Bring the file up to date at each wrap-up (when an item's state changes, keep its opening words and add the new state after them: the file is matched on them), and in the reply list only what changed: a new item, one whose state changed, \`${TODO_DONE()}<item>\` for one done, \`${TODO_TAG('no')}<item>: <why>\` for one dropped; then one line ${TODO_REST('N')}, N being the items left in the file that the reply did not list. An item leaves the file only with such a done or dropped line in that reply. Keep out of the file and the reply: a standing rule or condition; what the user already answered under \`## ${DECIDE_HEADING()}\` (do not repeat their choice as ${TODO_TAG('no')}); a wait on someone outside the team (a reply, a review) after the reply that first lists it, saying who will report back (it stays in the file). With nothing in the file and nothing changed, say so in one line. Do not leave such questions in the conclusion or the details, and put nothing after this section. Leave the heading out when there is nothing to decide. The Session Office page finds these headings to show the to-dos and the decisions as blocks of their own.`
+const REPORT_FORMAT = (todoFile: string) => `# Report format (Session Office)\nReport once the work is all in. While your own background command or subagent still runs, the turn is not a report: end it with one line saying what you are waiting for, with no \`## ${DECIDE_HEADING()}\` and no to-do list, and write the one report when it is back. Ask earlier only a question the remaining work cannot go on without, and answer what the user just asked you now. When a reply has a choice the user must make now (between options: what to do, which way to go, an approval), collect all of them in a final section headed exactly \`## ${DECIDE_HEADING()}\`. A plain question asking for a fact or the state of things (which model, where it fails) is not a choice: ask it in the last sentence of the body and keep it out of this section; sources and links are not either: put them in the body next to what they back, never as a list at the end of the reply. The section is a numbered list (\`1.\` \`2.\` \`3.\`, never \`-\` bullets), one item per number: the question alone on the numbered line, then each option on its own indented sub-bullet labelled (a) (b) (c), with your recommendation marked by （建議） at the end of that option rather than as a separate sentence; at most 5 items, so the user can answer by number with a letter or free text ("1. a 2. <a sentence>"). Only the numbered items need a reply; anything the user must do but cannot answer yet (waiting on a review or someone else) stays out of this section, as a to-do the user need not reply to. Something the user must do in person at the computer (run a command in a terminal, store a keychain entry, press a trust or permission prompt, paste into a file) is not a question either: list it as a to-do tagged ${TODO_AT_COMPUTER()}, so on a phone it is told apart from what they can answer anywhere. The user reads replies on this page, often on a phone and away from this computer, and in the container edition their computer cannot see your files at all. So unless they asked for a file, never send them to one (a report, a table, a draft): put what they need in the reply itself (the rows that matter, the numbers, the conclusion), and a document too long for a reply, publish as an Artifact and give its link. A file they asked for, or must use at the computer (an attachment to send), goes in ${outbox}${tilde(outbox) === outboxShown ? '' : ` (their computer sees it as ${outboxShown})`}: create the folder if it is missing, name the file to them by ${outboxShown}, and list it as a ${TODO_AT_COMPUTER()} to-do. Never put text on the clipboard: what they are to paste goes in a code block, which the page gives a copy button. An item the user skips is still open: list it again at the next wrap-up, do not chase it. When a reply wraps up a piece of work, put the to-do changes under a heading exactly \`## ${TODO_HEADING()}\`, after the rest of the reply and before \`## ${DECIDE_HEADING()}\` when there is one (not numbered; nothing in them needs a reply). The full list lives in ${todoFile}, one \`- \` line per item, tagged by who acts: ${TODO_TAG('you')} the user, but not answerable now; ${TODO_AT_COMPUTER()} the user, in person at the computer, saying why you cannot do it yourself; ${TODO_TAG('me')} you, saying what it waits for (what you can do now, do before wrapping up). Before you list an item still open whose state you can look up (an MR merged, a ticket's status, a job or a branch there), look it up; if it is done, by the user or anyone else, it is done: list it as \`${TODO_DONE()}<item>\`. Only these tags; ${TODO_TAG('no')} is never kept in the file. Bring the file up to date at each wrap-up (when an item's state changes, keep its opening words and add the new state after them: the file is matched on them), and in the reply list only what changed: a new item, one whose state changed, \`${TODO_DONE()}<item>\` for one done, \`${TODO_TAG('no')}<item>: <why>\` for one dropped; then one line ${TODO_REST('N')}, N being the items left in the file that the reply did not list. An item leaves the file only with such a done or dropped line in that reply. Keep out of the file and the reply: a standing rule or condition; what the user already answered under \`## ${DECIDE_HEADING()}\` (do not repeat their choice as ${TODO_TAG('no')}); a wait on someone outside the team (a reply, a review) after the reply that first lists it, saying who will report back (it stays in the file). With nothing in the file and nothing changed, say so in one line. Do not leave such questions in the conclusion or the details, and put nothing after this section. Leave the heading out when there is nothing to decide. The Session Office page finds these headings to show the to-dos and the decisions as blocks of their own.`
 
 // Codex: every Codex call logs the account's limits in its rollout file
 // (~/.codex/sessions/**/rollout-*.jsonl, a token_count event). The bridge
@@ -2406,6 +2429,8 @@ async function turnContext($: EngineInterface, text: string, base: string[]): Pr
   // a reload between a turn's end and this prompt lost the drift note from memory: it waits in a file too
   if (!todoDrift && me) todoDrift = await $.fs.read(todoDriftPath(me.id)).catch(() => '')
   if (todoDrift) { context.push(todoDrift); logEvent($, 'todoDrift', {}); todoDrift = ''; if (me) await $.fs.write(todoDriftPath(me.id), '').catch(() => {}) }
+  if (!localFiles && me) localFiles = await $.fs.read(localFilesPath(me.id)).catch(() => '')
+  if (localFiles) { context.push(localFiles); logEvent($, 'localFile', {}); localFiles = ''; if (me) await $.fs.write(localFilesPath(me.id), '').catch(() => {}) }
   if (me && !memberErrand && !teammateOf(e.text) && !NOTIFICATION_RE.test(e.text ?? '')) {
     const held = todoItems(await $.fs.read(todoPath(me.id)).catch(() => ''))
     // a prompt that comes in while a turn is running keeps that turn's snapshot: taking a new one would hide what
@@ -2507,6 +2532,8 @@ export const register: Register = on => {
     const dirEnv = ((await $.env.get('CLAUDE_OFFICE_DIR')) ?? '').trim().replace(/\/+$/, '')
     officeDirSet = !!dirEnv && dirEnv !== `${home}/.claude/office`
     officeDir = officeDirSet ? dirEnv : `${home}/.claude/office`
+    outbox = ((await $.env.get('CLAUDE_OFFICE_OUTBOX')) ?? '').trim().replace(/\/+$/, '') || `${home}/SessionOffice/交件`
+    outboxShown = ((await $.env.get('CLAUDE_OFFICE_OUTBOX_HOST')) ?? '').trim().replace(/\/+$/, '') || tilde(outbox)
     const pluginDirs = ((await $.env.get('CLAUDE_CODE_PLUGIN_DIRS')) ?? '').trim()
     tabEnv = officeDirSet ? `export CLAUDE_OFFICE_DIR=${shellQuote(officeDir)} OFFICE_HOOK_DIR=${shellQuote(`${officeDir}/hook`)}${pluginDirs ? ` CLAUDE_CODE_PLUGIN_DIRS=${shellQuote(pluginDirs)}` : ''}; ` : ''
     loadStep = 'config'
@@ -3068,6 +3095,12 @@ export const register: Register = on => {
           }
           // the next turn, already asked for, is checked from where this one left the file
           await todoSettle($, me.id, followUp ? after : null)
+        }
+        // a member's answer to a teammate is read by that teammate, on this computer: only a reply the user reads is checked
+        if (e.reason === 'answer' && !(me.role === 'member' && turnFrom !== null)) {
+          const paths = localFilesIn(e.answer ?? '', [outbox, outboxShown, tilde(outbox)])
+          localFiles = paths.length ? LOCAL_FILE_CONTEXT(paths) : ''
+          await $.fs.write(localFilesPath(me.id), localFiles).catch(() => {})
         }
         if (me.role === 'lead' && turnFrom === null && e.reason === 'answer' && !leadDispatched && (e.answer ?? '').length > LEAD_SOLO_REPLY) leadSoloReply = (e.answer ?? '').length
         // a teammate's errand is answered to that teammate; only a decision the person must make calls them over

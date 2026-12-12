@@ -9,6 +9,19 @@ under **Unreleased**.
 
 ### Changed
 
+- Sessions no longer send you to a file on their computer unless you asked
+  for one: you read replies on the page, often on a phone, and in the
+  container edition your computer cannot see their files at all. What you
+  need goes in the reply, a long document is published as an Artifact and
+  linked, and a file you asked for goes in one hand-off folder,
+  `~/SessionOffice/交件` (`CLAUDE_OFFICE_OUTBOX`, and
+  `CLAUDE_OFFICE_OUTBOX_HOST` for the path your computer sees), listed as
+  〔等你・電腦〕. A reply that still names a file elsewhere is told so at the
+  desk's next prompt (`localFile` in the events log, counted with the format
+  slips on the page). `install/test-local-file.mjs` checks which paths count.
+- Sessions no longer put text on the clipboard: what you are to paste comes
+  in a code block, and every code block in a report has a 複製 button, on a
+  phone too.
 - A desk's project board now opens folded; click its heading to read
   the cards.
 - Sessions now reply in the page's language: pressing the 中 / EN switch
