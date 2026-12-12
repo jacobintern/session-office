@@ -250,8 +250,11 @@ under **Unreleased**.
   or two, so it is free for your next request.
 - **Container edition (first version).** `install/container/` runs the bridge
   and the sessions in one Linux container, in tmux windows, for Linux and
-  Windows: `run.sh <page URL> <project folder>`, then
-  `docker exec -it session-office tmux attach`. The mod opens, closes and
+  Windows: `run.sh <page URL> <project folders…>`, then
+  `docker exec -it session-office tmux attach`. It runs with your own `HOME`
+  path and mounts each folder where it is on the host, with your rules, skills,
+  hooks and settings from `~/.claude` (read-only) and the projects' memory
+  (read-write), so sessions in it behave as they do on the host. The mod opens, closes and
   switches tabs through tmux there (`CLAUDE_OFFICE_TERMINAL`, or a session
   started inside tmux) and through iTerm2 otherwise. Design notes:
   `docs/container-edition.md`.

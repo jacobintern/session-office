@@ -8,19 +8,30 @@ office="$HOME/.claude/office"
 mkdir -p "$office/desks" "$office/inbox" "$office/hook"
 cp "$repo/install/office-hook.sh" "$office/office-hook.sh"
 
-# config.json: the page this office syncs to, from OFFICE_URL on the first start
+# the project folders run.sh mounted, at the paths they have on the host (OFFICE_FOLDERS, one per line)
+folders=(${(f)${OFFICE_FOLDERS:-$PWD}})
+first=$folders[1]
+# config.json: the page this office syncs to, from OFFICE_URL on the first start; the folders new sessions are offered
+# and the bridge starts in follow what run.sh mounted, at every start (the page cannot offer a folder not mounted)
 if [ ! -f "$office/config.json" ]; then
   [ -n "${OFFICE_URL:-}" ] || { echo "Set OFFICE_URL (the published page) on the first start."; exit 1; }
   # setupAt null: the page opens its setup on the first visit (Codex starts off: the image has no Codex CLI)
-  print -r -- "{\"officeUrl\": \"$OFFICE_URL\", \"bridgeCwd\": \"/work\", \"jira\": null, \"codex\": false, \"newSessionDirs\": [\"/work\"], \"setupAt\": null}" > "$office/config.json"
+  print -r -- "{\"officeUrl\": \"$OFFICE_URL\", \"jira\": null, \"codex\": false, \"setupAt\": null}" > "$office/config.json"
 fi
+node -e '
+const fs = require("fs"), [file, ...dirs] = process.argv.slice(1)
+const c = JSON.parse(fs.readFileSync(file, "utf8"))
+c.bridgeCwd = dirs[0]; c.newSessionDirs = dirs
+fs.writeFileSync(file, JSON.stringify(c, null, 2) + "\n")
+' "$office/config.json" "${folders[@]}"
 
-# the same settings hooks install.sh adds on a Mac
-node - "$HOME/.claude/settings.json" "$office/office-hook.sh" <<'JS'
+# settings.json: the host's (run.sh mounts it read-only at /opt/host-claude), with the same office hooks install.sh adds
+# on a Mac; without it, the container's own
+node - "$HOME/.claude/settings.json" "$office/office-hook.sh" /opt/host-claude/settings.json <<'JS'
 const fs = require('fs')
-const [file, script] = process.argv.slice(2)
+const [file, script, host] = process.argv.slice(2)
 let s = {}
-try { s = JSON.parse(fs.readFileSync(file, 'utf8')) } catch {}
+try { s = JSON.parse(fs.readFileSync(fs.existsSync(host) ? host : file, 'utf8')) } catch {}
 s.hooks = s.hooks || {}
 const ours = h => typeof h.command === 'string' && h.command.includes('office-hook.sh')
 for (const ev of ['PermissionRequest', 'Stop']) {
@@ -31,7 +42,7 @@ fs.mkdirSync(require('path').dirname(file), { recursive: true })
 fs.writeFileSync(file, JSON.stringify(s, null, 2) + '\n')
 JS
 
-bridge='cd /work && CLAUDE_OFFICE_BRIDGE=1 claude --dangerously-skip-permissions'
+bridge="cd ${(q)first} && CLAUDE_OFFICE_BRIDGE=1 claude --dangerously-skip-permissions"
 tmux new-session -d -s office -n bridge "$bridge"
 echo "Session Office is up. Attach with: docker exec -it <container> tmux attach"
 # a light watchdog: the bridge window comes back if it was closed or the bridge ended
