@@ -34,25 +34,45 @@ the container writes to it like the one on a Mac.
 ## Running it
 
 ```sh
-install/container/run.sh <published page URL> <project folder>
+install/container/run.sh <published page URL> <project folder> [more folders…]
 docker exec -it session-office tmux attach
 ```
 
 The first attach shows the bridge's first start: pick a theme, log in, accept
-the bypass-permissions mode, trust `/work`. Then `Ctrl+b d` leaves it running.
-The login and desk cards live in the `session-office-home` volume, so later
-starts need none of that.
+the bypass-permissions mode, trust the first folder. Then `Ctrl+b d` leaves it
+running. The login and desk cards live in the `session-office-home` volume, so
+later starts need none of that; `run.sh` alone starts again with the same folders.
+
+### Same paths as on the host
+
+The container runs with your own `HOME` path (`/Users/<you>` on a Mac, your WSL
+home on Windows), and each project folder is mounted where it is on the host. So
+what names a path works unchanged: the hooks in `settings.json`
+(`bash /Users/<you>/.claude/hooks/…`), each project's memory, which Claude Code
+keeps under `~/.claude/projects/<the project's path>/memory`, and a new session
+opened from the page in any of the folders. From the host's `~/.claude`:
+
+| what | how |
+|---|---|
+| `CLAUDE.md`, `skills`, `hooks`, `commands`, `agents`, `statusline-command.sh` | read-only; a link (`skills` → elsewhere) is followed |
+| `settings.json` | read-only at `/opt/host-claude`; the entrypoint copies it and adds the office hooks |
+| `projects/` | read-write: memory is kept up to date both ways, and conversations land there as on the host |
+| `office/` | not shared: the container's office is its own (in the volume) |
+
+These are mounts, not copies: a skill or rule changed on the host is what the
+next session in the container reads. Tools the hooks need go into the image
+(`jq` is there; 2026-12-13 the host's seven hook test suites all pass in it).
 
 ## What a session can and cannot do in it
 
 The container is where the sessions work, so their tools must be there:
 
-- **Projects** are mounted at `/work`. On Windows, keep them in the WSL file
-  system; a mounted Windows drive is slow.
+- **Projects** are mounted at their own paths (see above). On Windows, keep
+  them in the WSL file system; a mounted Windows drive is slow.
 - **Files for you** go where they go on a Mac: unless you asked for a file, a
   session puts what you need in its reply or an Artifact link, and a file you
   asked for lands in `~/SessionOffice/交件` on your computer (`run.sh` mounts it
-  at `/outbox`; `OFFICE_OUTBOX` changes it). There is no clipboard in the
+  at the same path; `OFFICE_OUTBOX` changes it). There is no clipboard in the
   container, nor on a Mac any more: text to paste comes in a code block with a
   複製 button on the page.
 - **Tools** (git is there; gh, dotnet, a database client…) go into the image,
