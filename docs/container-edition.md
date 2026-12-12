@@ -49,6 +49,12 @@ The container is where the sessions work, so their tools must be there:
 
 - **Projects** are mounted at `/work`. On Windows, keep them in the WSL file
   system; a mounted Windows drive is slow.
+- **Files for you** go where they go on a Mac: unless you asked for a file, a
+  session puts what you need in its reply or an Artifact link, and a file you
+  asked for lands in `~/SessionOffice/交件` on your computer (`run.sh` mounts it
+  at `/outbox`; `OFFICE_OUTBOX` changes it). There is no clipboard in the
+  container, nor on a Mac any more: text to paste comes in a code block with a
+  複製 button on the page.
 - **Tools** (git is there; gh, dotnet, a database client…) go into the image,
   and their logins in through mounts or environment variables. The macOS
   keychain is not reachable.
@@ -65,6 +71,7 @@ boxed in. A Mac user keeps the iTerm2 edition.
 1. Does tmux's mouse mode make switching windows easy enough for someone who has never used tmux, or should the page show the key for each desk (`Ctrl+b 3`)?
 2. Which tools go into the base image, and which does each person add in their own image built `FROM` it?
 3. Can one image serve both Windows (Docker Desktop) and Linux hosts without changes to `run.sh`? A PowerShell `run.ps1` is likely needed.
+4. Logins kept in the macOS keychain (a site's saved password for a scheduled log-in, a CI token, a jump host key) cannot be read in the container. Working as on a Mac needs a way to bring them in: a file only the user can read, mounted read-only, or environment variables from a secrets manager. Not designed yet (2026-12-12).
 
 ## Steps
 

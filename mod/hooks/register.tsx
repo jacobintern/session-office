@@ -2360,7 +2360,7 @@ async function runChecks($: EngineInterface): Promise<Check[]> {
   if (!status) ok(false, '橋接還沒跑過', '跑 install/install.sh 裝 LaunchAgent，或開一個分頁：CLAUDE_OFFICE_BRIDGE=1 claude --dangerously-skip-permissions')
   else {
     const age = Date.now() - status.at
-    ok(age < 60_000, `橋接最近一輪：${ago(age)}`, '橋接沒在跑：看 ~/.claude/office/bridge-watchdog.log，第一次啟動要在 iTerm 點掉權限與信任資料夾的確認')
+    ok(age < 60_000, `橋接最近一輪：${ago(age)}`, terminal === 'tmux' ? '橋接沒在跑：看 ~/.claude/office/bridge-watchdog.log；第一次啟動要 docker exec -it session-office tmux attach，在 bridge 視窗點掉權限與信任資料夾的確認' : '橋接沒在跑：看 ~/.claude/office/bridge-watchdog.log，第一次啟動要在 iTerm 點掉權限與信任資料夾的確認')
     ok(status.ok, `橋接狀態：${status.note}`)
   }
   if (me && !isBridge) {
