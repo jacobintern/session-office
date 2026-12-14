@@ -292,7 +292,12 @@ under **Unreleased**.
   `install/container/examples`. `/var/run/docker.sock` in `mounts` gives the
   sessions this computer's Docker for tests that run docker compose, and the
   example `Dockerfile` makes `/bin/sh` bash, as on a Mac. The container's user
-  has your home path in `/etc/passwd` too, so ssh finds `~/.ssh`. Design notes:
+  has your home path in `/etc/passwd` too, so ssh finds `~/.ssh`. `office-setup`
+  (run by `run.sh` on the first start, and any time after with
+  `docker exec -it <container> office-setup`) sets up the Claude and Codex
+  logins and Jira in the running container; the page's setup names it
+  instead of `install.sh --jira`. The bridge reads `config.json` again when it
+  changes, so none of it needs a restart. Design notes:
   `docs/container-edition.md`.
 - `install/deploy-mod.sh` puts `mod/` live at `~/.claude/office/live-mod` for a
   `CLAUDE_CODE_PLUGIN_DIRS` setup, so editing the repository no longer reloads

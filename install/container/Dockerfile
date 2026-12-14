@@ -11,8 +11,9 @@ ARG CLAUDE_CODE_VERSION=latest
 RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}
 
 COPY entrypoint.sh /usr/local/bin/office-entrypoint
+COPY office-setup.sh /usr/local/bin/office-setup
 COPY tmux.conf /etc/tmux.conf
-RUN chmod +x /usr/local/bin/office-entrypoint
+RUN chmod +x /usr/local/bin/office-entrypoint /usr/local/bin/office-setup
 
 # the node image's own non-root user; its home is a volume (login, ~/.claude, desk cards)
 # HOME is the host user's own path (run.sh passes it), so paths in their rules, hooks and memory hold here too;

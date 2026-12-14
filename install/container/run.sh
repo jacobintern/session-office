@@ -120,4 +120,15 @@ fi
 docker rm -f "$name" >/dev/null 2>&1 || true
 docker run -d --name "$name" --restart unless-stopped "${args[@]}" "$image"
 echo "Started $name with ${#folders[@]} folder(s): ${folders[*]}"
+# the first start: the Claude and Codex logins and Jira, here in this terminal (office-setup, which any later
+# change runs again, with no restart)
+if [ -t 0 ] && [ -t 1 ]; then
+  ready=''
+  for _ in $(seq 1 60); do if docker exec "$name" test -f "$HOME/.claude/office/config.json" 2>/dev/null; then ready=1; break; fi; sleep 1; done
+  if [ -z "$ready" ]; then echo "The container is not ready yet: run office-setup (below) once it is."
+  elif ! docker exec "$name" test -f "$HOME/.claude/office/setup-ran" 2>/dev/null; then
+    docker exec -it "$name" office-setup || echo "office-setup did not finish: run it again (below)."
+  fi
+fi
 echo "Attach with: docker exec -it $name tmux attach"
+echo "Logins and Jira, any time: docker exec -it $name office-setup"

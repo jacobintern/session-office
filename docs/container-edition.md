@@ -38,9 +38,14 @@ install/container/run.sh <published page URL> <project folder> [more folders…]
 docker exec -it session-office tmux attach
 ```
 
-The first attach shows the bridge's first start: pick a theme, log in, accept
-the bypass-permissions mode, trust the first folder. Then `Ctrl+b d` leaves it
-running. The login and desk cards live in the `session-office-home` volume, so
+On the first start `run.sh` runs `office-setup` in your terminal: the Claude
+login (in the bridge's folder and mode, so its folder trust and the
+bypass-permissions question are answered there too), Jira (site, email, API
+token; the token stays in `~/.jira_api_token`, only you can read it) and the
+Codex login (a link and a code, opened in any browser). Run it again any time,
+with no restart: `docker exec -it session-office office-setup` (or
+`office-setup jira`, `codex`, `claude`); the bridge reads `config.json` again
+when it changes. `Ctrl+b d` leaves an attached tmux running. The login and desk cards live in the `session-office-home` volume, so
 later starts need none of that; `run.sh` alone starts again with the same folders.
 
 ### Same paths as on the host

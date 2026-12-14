@@ -1021,7 +1021,7 @@ function errorWords(text: string): string | null {
   return null
 }
 async function adCall($: EngineInterface, a: AdArgs): Promise<unknown> {
-  if (dbTools !== 'new') return adCall($, { ...a })
+  if (dbTools !== 'new') return $.tool.call({ tool: 'ArtifactData', ...a })
   const slug = a.url
   const run = async (tool: string, input: Record<string, unknown>) => textOf(await $.tool.call({ tool: NEW_DB + tool, slug, ...input }))
   try {
@@ -1815,7 +1815,7 @@ async function heartbeat($: EngineInterface) {
   await putMeta($, 'bridge', { seenAt: Date.now(), sessionId: await $.session.id(), bridgeId, host: bridgeHost, since: bridgeSince })
   await applySetup($)
   // what the page needs from the config (never the Jira email or token); setupAt null opens the page's first-run setup
-  const pub = JSON.stringify({ setupAt: 'setupAt' in cfg ? cfg.setupAt ?? null : 1, language: cfg.language ?? 'zh-TW', jiraSite: cfg.jira?.site ?? null, codex: cfg.codex !== false, tutor: cfg.tutor !== false, analyst: cfg.analyst !== false, city: cfg.city ?? null, newSessionDirs: (cfg.newSessionDirs ?? []).map(d => d.replace(/^~(?=\/|$)/, home)) })
+  const pub = JSON.stringify({ setupAt: 'setupAt' in cfg ? cfg.setupAt ?? null : 1, edition: terminal === 'tmux' ? 'container' : 'mac', language: cfg.language ?? 'zh-TW', jiraSite: cfg.jira?.site ?? null, codex: cfg.codex !== false, tutor: cfg.tutor !== false, analyst: cfg.analyst !== false, city: cfg.city ?? null, newSessionDirs: (cfg.newSessionDirs ?? []).map(d => d.replace(/^~(?=\/|$)/, home)) })
   if (pub !== configPublished && (await putMeta($, 'config', JSON.parse(pub)))) configPublished = pub
   // the page's 中 / EN switch, for the sessions' reply language and headings (readUiLang)
   try {
@@ -1835,9 +1835,12 @@ async function applySetup($: EngineInterface) {
   let since = cfg.setupAt ?? 0
   if (!('setupAt' in cfg)) since = Number((await $.process.run(['date', '-r', path, '+%s'], { timeoutMs: 5000 }).catch(() => null))?.stdout.trim()) * 1000 || Date.now()
   if (!doc?.data || !(at > since)) return
-  let file: Record<string, unknown>
-  try { file = JSON.parse(await $.fs.read(path)) } catch { report($, 'setup: config.json unreadable, not applied'); return }
+  // office-setup (the container) or install.sh may write config.json at the same time: the file is read again just
+  // before the write, and the merge done again on what it holds then, so neither write loses the other's fields
   const d = doc.data
+  for (let attempt = 0; attempt < 3; attempt++) {
+  let raw: string, file: Record<string, unknown>
+  try { raw = await $.fs.read(path); file = JSON.parse(raw) } catch { report($, 'setup: config.json unreadable, not applied'); return }
   for (const k of SETUP_KEYS) {
     const v = d[k]
     if (k === 'city' ? v && typeof v === 'object' && Number.isFinite(Number((v as { lat?: unknown }).lat)) && Number.isFinite(Number((v as { lng?: unknown }).lng))
@@ -1846,7 +1849,10 @@ async function applySetup($: EngineInterface) {
       : typeof v === 'boolean') file[k] = k === 'city' ? { lat: Number((v as { lat: unknown }).lat), lng: Number((v as { lng: unknown }).lng) } : v
   }
   file.setupAt = at
+  if ((await $.fs.read(path).catch(() => raw)) !== raw) continue
   await $.fs.write(path, JSON.stringify(file, null, 2) + '\n')
+  break
+  }
   await loadConfig($)
   logEvent($, 'setup', {})
 }
