@@ -13,6 +13,9 @@
 #               read-only, or read-write with :rw at the end of the line (a CLI that refreshes its own token);
 #               /var/run/docker.sock gives the sessions this computer's Docker (tests that run docker compose)
 #   env         KEY=value lines handed to the container (docker --env-file)
+#   keychain    keychain items the sessions read with `security find-generic-password` (as skills do), one
+#               "service account" per line: read from the macOS keychain on each start and handed over as variables,
+#               never written to a file; the container's own `security` command answers from them
 #   env.sh      a script run on each start whose KEY=value lines are handed over the same way, for a login kept
 #               only in the macOS keychain (security find-generic-password -w …): it never lands in a file, though
 #               docker inspect shows it, as it shows every container variable; one variable per line, so a value
@@ -79,6 +82,29 @@ if [ -f "$conf/mounts" ]; then
   done < "$conf/mounts"
 fi
 if [ -f "$conf/env" ]; then args+=(--env-file "$conf/env"); fi
+if [ -f "$conf/keychain" ]; then
+  if command -v security >/dev/null; then
+    # "service<Tab>account" (either may hold spaces), or "service account" with the last word the account
+    while IFS= read -r line || [ -n "$line" ]; do
+      case $line in '' | \#*) continue ;; esac
+      tab=$(printf '\t')
+      case $line in
+        *"$tab"*) svc=${line%%"$tab"*}; acct=${line#*"$tab"} ;;
+        *' '*) svc=${line% *}; acct=${line##* } ;;
+        *) svc=$line; acct='' ;;
+      esac
+      # the secret exactly: security adds one newline, and $(...) would take any more the secret ends with
+      if secret=$(security find-generic-password -s "$svc" ${acct:+-a "$acct"} -w 2>/dev/null; r=$?; printf x; exit $r); then
+        secret=${secret%x}; secret=${secret%$'\n'}
+        args+=(-e "OFFICE_KC_$(printf '%s\037%s' "$svc" "$acct" | od -An -tx1 | tr -d ' \n')=$secret")
+      else
+        echo "keychain: $svc${acct:+ ($acct)} is not in the keychain, left out" >&2
+      fi
+    done < "$conf/keychain"
+  else
+    echo "keychain: no macOS keychain here (security), the list is left out" >&2
+  fi
+fi
 if [ -x "$conf/env.sh" ]; then
   if out=$("$conf/env.sh"); then
     while IFS= read -r line; do

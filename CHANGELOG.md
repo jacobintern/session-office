@@ -289,7 +289,11 @@ under **Unreleased**.
   and folders holding their logins (same path, read-only or `:rw`), an `env`
   file, and an `env.sh` run on each start for a login kept only in the macOS
   keychain (handed over as a variable, never written to a file); examples in
-  `install/container/examples`. `/var/run/docker.sock` in `mounts` gives the
+  `install/container/examples`. A `keychain` list (`service account` per
+  line) hands keychain items over the same way, and the container's own
+  `security` command answers `security find-generic-password` from them, so
+  skills that read a token from the keychain work unchanged.
+  `/var/run/docker.sock` in `mounts` gives the
   sessions this computer's Docker for tests that run docker compose, and the
   example `Dockerfile` makes `/bin/sh` bash, as on a Mac. The container's user
   has your home path in `/etc/passwd` too, so ssh finds `~/.ssh`. `office-setup`

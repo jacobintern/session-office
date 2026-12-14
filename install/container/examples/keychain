@@ -1,0 +1,5 @@
+# Keychain items the sessions read with `security find-generic-password` (copy to ~/.config/session-office/keychain):
+# one "service account" per line (a Tab between them when either holds spaces; otherwise the last word is the account). run.sh reads them from the macOS keychain on each start and hands them to the
+# container as variables (never written to a file); the container's `security` command answers from them.
+# ci.example.com my-ci-user
+# db.example.dev readonly
