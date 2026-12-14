@@ -76,11 +76,12 @@ Copy what fits from `install/container/examples`:
 | `Dockerfile` | built `FROM session-office` after the base image: the tools. The example adds gh and the Codex CLI, with glab and a browser for Playwright commented out |
 | `mounts` | the files and folders those tools keep their logins in, one per line (`~` allowed, `#` starts a comment), mounted at the same path: read-only, or read-write with `:rw` (a CLI that refreshes its own token, like `~/.codex`). A path that is not on your computer is skipped and said so |
 | `env` | `KEY=value` lines handed to the container (`docker --env-file`) |
+| `env.sh` | a script run on each start, whose `KEY=value` lines are handed over the same way: for a login kept only in the macOS keychain, read with `security find-generic-password -w`. Nothing lands in a file, though `docker inspect` shows it, as it shows every container variable. The example reads glab's token (stored as `go-keyring-base64:…`) into `GITLAB_TOKEN`; with `GITLAB_HOST` in `env`, glab in the container keeps its own config instead of the Mac's, which says to read the keychain |
 
 So you log in to each tool once on your computer, as you do now, and the
 sessions in the container use the same login. With the Codex CLI in your image,
-a new office starts with Codex on. A login kept only in the macOS keychain is
-still out of reach (open question 4).
+a new office starts with Codex on. A login kept only in the macOS keychain comes
+in through `env.sh` (2026-12-14: glab on a company GitLab this way).
 
 Owners: on a Mac, Docker Desktop shows your files to the container's user as its
 own. On Linux (and WSL), `run.sh` builds the image with your user and group ids,
@@ -118,7 +119,7 @@ boxed in. A Mac user keeps the iTerm2 edition.
 1. Does tmux's mouse mode make switching windows easy enough for someone who has never used tmux, or should the page show the key for each desk (`Ctrl+b 3`)?
 2. ✅ Which tools go into the base image: only what Session Office needs; each person adds theirs in `~/.config/session-office/Dockerfile`, built `FROM` it (2026-12-14).
 3. Can one image serve both Windows (Docker Desktop) and Linux hosts without changes to `run.sh`? A PowerShell `run.ps1` is likely needed.
-4. Logins kept in the macOS keychain (a site's saved password for a scheduled log-in, a CI token, a jump host key) cannot be read in the container. Working as on a Mac needs a way to bring them in: a file only the user can read, mounted read-only, or environment variables from a secrets manager. A login kept in a file now comes in through `mounts` (2026-12-14); one kept only in the keychain still needs copying out to a file the user alone can read, which each person decides for themselves.
+4. Logins kept in the macOS keychain (a site's saved password for a scheduled log-in, a CI token, a jump host key) cannot be read in the container. Working as on a Mac needs a way to bring them in: a file only the user can read, mounted read-only, or environment variables from a secrets manager. A login kept in a file now comes in through `mounts`, and one kept only in the keychain through `env.sh`, read at each start (2026-12-14). The scheduled site log-in (launchd) has no counterpart in the container yet.
 
 ## Steps
 

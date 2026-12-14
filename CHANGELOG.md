@@ -286,8 +286,10 @@ under **Unreleased**.
   started inside tmux) and through iTerm2 otherwise. Your own tools and their
   logins stay on your computer, in `~/.config/session-office`: a `Dockerfile`
   built `FROM session-office` (gh, glab, Codex…), a `mounts` list of the files
-  and folders holding their logins (same path, read-only or `:rw`), and an
-  `env` file; examples in `install/container/examples`. Design notes:
+  and folders holding their logins (same path, read-only or `:rw`), an `env`
+  file, and an `env.sh` run on each start for a login kept only in the macOS
+  keychain (handed over as a variable, never written to a file); examples in
+  `install/container/examples`. Design notes:
   `docs/container-edition.md`.
 - `install/deploy-mod.sh` puts `mod/` live at `~/.claude/office/live-mod` for a
   `CLAUDE_CODE_PLUGIN_DIRS` setup, so editing the repository no longer reloads

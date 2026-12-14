@@ -12,6 +12,10 @@
 #   mounts      their logins: one file or folder per line (~ allowed, # starts a comment), mounted at the same path,
 #               read-only, or read-write with :rw at the end of the line (a CLI that refreshes its own token)
 #   env         KEY=value lines handed to the container (docker --env-file)
+#   env.sh      a script run on each start whose KEY=value lines are handed over the same way, for a login kept
+#               only in the macOS keychain (security find-generic-password -w …): it never lands in a file, though
+#               docker inspect shows it, as it shows every container variable; one variable per line, so a value
+#               cannot hold a line break (as in docker --env-file)
 # Then: docker exec -it session-office tmux attach
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
@@ -70,6 +74,15 @@ if [ -f "$conf/mounts" ]; then
   done < "$conf/mounts"
 fi
 if [ -f "$conf/env" ]; then args+=(--env-file "$conf/env"); fi
+if [ -x "$conf/env.sh" ]; then
+  if out=$("$conf/env.sh"); then
+    while IFS= read -r line; do
+      case $line in [A-Za-z_]*=*) args+=(-e "$line") ;; esac
+    done <<< "$out"
+  else
+    echo "env.sh failed (exit $?): its variables are left out" >&2
+  fi
+fi
 
 # On Linux (and WSL) the container's user takes your user and group ids, so it can read your mounted keys (a 0600
 # ~/.ssh/id_*) and what it writes in your projects is yours. Not on a Mac: Docker Desktop maps file owners itself,
