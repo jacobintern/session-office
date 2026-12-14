@@ -4,7 +4,14 @@
 # and settings come in read-only from ~/.claude, and the projects' memory read-write.
 #   run.sh <published page URL> [project folder ...]   first start (default: the current folder)
 #   run.sh [project folder ...]                          later starts (keeps the login and desk cards; folders as last time)
+#   run.sh <another page URL> [folder ...]             a later start on another page (same login and desk cards)
 # A file you ask a session for lands in ~/SessionOffice/交件 (OFFICE_OUTBOX to change it), as on a Mac.
+# Your own additions stay on this computer, in ~/.config/session-office (OFFICE_CONFIG_DIR to change it), never in
+# this repo; examples in install/container/examples:
+#   Dockerfile  built FROM session-office: the tools your sessions use (gh, glab, codex, a database client…)
+#   mounts      their logins: one file or folder per line (~ allowed, # starts a comment), mounted at the same path,
+#               read-only, or read-write with :rw at the end of the line (a CLI that refreshes its own token)
+#   env         KEY=value lines handed to the container (docker --env-file)
 # Then: docker exec -it session-office tmux attach
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
@@ -14,9 +21,10 @@ real() { python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1";
 
 url=''
 case ${1:-} in https://*) url=$1; shift ;; esac
+conf=${OFFICE_CONFIG_DIR:-$HOME/.config/session-office}
 # the folders, remembered for later starts
-list="$HOME/.config/session-office/$name.folders"
-mkdir -p "$(dirname "$list")"
+list="$conf/$name.folders"
+mkdir -p "$conf"
 if [ $# -gt 0 ]; then for f in "$@"; do real "$f"; done > "$list"
 elif [ ! -s "$list" ]; then real "$PWD" > "$list"; fi
 folders=()
@@ -40,11 +48,49 @@ args+=(-v "$outbox:$outbox" -e CLAUDE_OFFICE_OUTBOX="$outbox")
 # the host's time zone, so times on the page and in the logs match the clock (the image defaults to UTC)
 tz=${TZ:-$(readlink /etc/localtime 2>/dev/null | sed -n 's|.*/zoneinfo/||p')}
 tz=${tz:-$(cat /etc/timezone 2>/dev/null)}
+# the name a second bridge on the same page is shown by (the container's own hostname is a random id)
+args+=(-e CLAUDE_OFFICE_HOST="$name@$(hostname -s)")
 args+=(-e TZ="${tz:-UTC}" -e OFFICE_FOLDERS="$(printf '%s\n' "${folders[@]}")")
 if [ -n "$url" ]; then args+=(-e OFFICE_URL="$url"); fi
+# The folders above a mount in the home volume (~/.config for ~/.config/gh) are made by Docker as root, and then
+# nothing in the container can write there (2026-12-14: mkdir ~/.config/othertool refused). They are made first,
+# owned by the container's user, by a throwaway container just before the start.
+inside=("$outbox")
+# your tools' logins, at the same paths as here (a path that is not there is skipped, and said so)
+if [ -f "$conf/mounts" ]; then
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%%#*}
+    line=$(printf '%s' "$line" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+    if [ -z "$line" ]; then continue; fi
+    mode=ro
+    case $line in *:rw) mode=rw; line=${line%:rw} ;; esac
+    p=${line/#\~/$HOME}
+    case $p in /*) ;; *) echo "mounts: skipped $line (use ~ or a full path)" >&2; continue ;; esac
+    if [ -e "$p" ]; then args+=(-v "$(real "$p"):$p:$mode"); inside+=("$p"); else echo "mounts: skipped $line (not found)" >&2; fi
+  done < "$conf/mounts"
+fi
+if [ -f "$conf/env" ]; then args+=(--env-file "$conf/env"); fi
 
-docker build -t session-office --build-arg CLAUDE_CODE_VERSION="${CLAUDE_CODE_VERSION:-latest}" --build-arg HOST_HOME="$HOME" "$here"
+# On Linux (and WSL) the container's user takes your user and group ids, so it can read your mounted keys (a 0600
+# ~/.ssh/id_*) and what it writes in your projects is yours. Not on a Mac: Docker Desktop maps file owners itself,
+# and a changed id would lock the container out of a home volume it already wrote as 1000.
+ids=()
+if [ "$(uname -s)" = Linux ]; then ids=(--build-arg HOST_UID="$(id -u)" --build-arg HOST_GID="$(id -g)"); fi
+docker build -t session-office --build-arg CLAUDE_CODE_VERSION="${CLAUDE_CODE_VERSION:-latest}" --build-arg HOST_HOME="$HOME" "${ids[@]}" "$here"
+image=session-office
+if [ -f "$conf/Dockerfile" ]; then
+  image="$name-local"
+  docker build -t "$image" -f "$conf/Dockerfile" "$conf"
+fi
+parents=()
+for p in "${inside[@]}"; do
+  d=$(dirname "$p")
+  while [ "${d#"$HOME"/}" != "$d" ]; do parents+=("$d"); d=$(dirname "$d"); done
+done
+if [ ${#parents[@]} -gt 0 ]; then
+  docker run --rm -u root -v "$name-home:$HOME" --entrypoint sh "$image" -c 'for d; do mkdir -p "$d" && chown node:node "$d"; done' sh "${parents[@]}"
+fi
 docker rm -f "$name" >/dev/null 2>&1 || true
-docker run -d --name "$name" --restart unless-stopped "${args[@]}" session-office
+docker run -d --name "$name" --restart unless-stopped "${args[@]}" "$image"
 echo "Started $name with ${#folders[@]} folder(s): ${folders[*]}"
 echo "Attach with: docker exec -it $name tmux attach"

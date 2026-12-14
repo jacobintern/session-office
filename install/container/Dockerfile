@@ -18,6 +18,11 @@ RUN chmod +x /usr/local/bin/office-entrypoint
 # HOME is the host user's own path (run.sh passes it), so paths in their rules, hooks and memory hold here too;
 # made here, owned by node, so the volume mounted on it starts writable
 ARG HOST_HOME=/home/node
+# your user and group ids on a Linux host (run.sh passes them), so mounted files read as yours; -o: a Mac's group 20
+# or a taken id is fine
+ARG HOST_UID=1000
+ARG HOST_GID=1000
+RUN if [ "$HOST_UID" != 1000 ] || [ "$HOST_GID" != 1000 ]; then groupmod -o -g "$HOST_GID" node && usermod -o -u "$HOST_UID" -g "$HOST_GID" node && chown -R node:node /home/node; fi
 RUN mkdir -p "$HOST_HOME/.claude" "$HOST_HOME/SessionOffice" && chown -R node:node "$HOST_HOME"
 USER node
 # updates come with a new image (CLAUDE_CODE_VERSION), not from inside a running one

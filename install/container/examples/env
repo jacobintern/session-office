@@ -1,0 +1,3 @@
+# Environment variables for the container: copy to ~/.config/session-office/env.
+# KEY=value, one per line, no quotes (docker --env-file). Prefer mounts for secrets: this file is read as is.
+# GITLAB_HOST=gitlab.example.com

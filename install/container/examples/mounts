@@ -1,0 +1,10 @@
+# Files and folders your tools keep their logins in: copy to ~/.config/session-office/mounts.
+# One per line, mounted at the same path in the container; read-only, or read-write with :rw at the end
+# (for a CLI that refreshes its own token). A path that is not on this computer is skipped.
+~/.gitconfig
+~/.ssh
+~/.config/gh
+~/.codex:rw
+# ~/.config/glab-cli:rw
+# a token file one of your skills reads
+# ~/.my_api_token

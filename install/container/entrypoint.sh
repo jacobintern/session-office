@@ -11,17 +11,19 @@ cp "$repo/install/office-hook.sh" "$office/office-hook.sh"
 # the project folders run.sh mounted, at the paths they have on the host (OFFICE_FOLDERS, one per line)
 folders=(${(f)${OFFICE_FOLDERS:-$PWD}})
 first=$folders[1]
-# config.json: the page this office syncs to, from OFFICE_URL on the first start; the folders new sessions are offered
+# config.json: the page this office syncs to, from OFFICE_URL (needed on the first start, and moves it on a later one); the folders new sessions are offered
 # and the bridge starts in follow what run.sh mounted, at every start (the page cannot offer a folder not mounted)
 if [ ! -f "$office/config.json" ]; then
   [ -n "${OFFICE_URL:-}" ] || { echo "Set OFFICE_URL (the published page) on the first start."; exit 1; }
-  # setupAt null: the page opens its setup on the first visit (Codex starts off: the image has no Codex CLI)
-  print -r -- "{\"officeUrl\": \"$OFFICE_URL\", \"jira\": null, \"codex\": false, \"setupAt\": null}" > "$office/config.json"
+  # setupAt null: the page opens its setup on the first visit (Codex on only when your own Dockerfile added its CLI)
+  print -r -- "{\"officeUrl\": \"$OFFICE_URL\", \"jira\": null, \"codex\": $(command -v codex >/dev/null && echo true || echo false), \"setupAt\": null}" > "$office/config.json"
 fi
 node -e '
 const fs = require("fs"), [file, ...dirs] = process.argv.slice(1)
 const c = JSON.parse(fs.readFileSync(file, "utf8"))
 c.bridgeCwd = dirs[0]; c.newSessionDirs = dirs
+// a page URL given again (run.sh <URL> on a later start) moves the office to that page
+if (process.env.OFFICE_URL) c.officeUrl = process.env.OFFICE_URL
 fs.writeFileSync(file, JSON.stringify(c, null, 2) + "\n")
 ' "$office/config.json" "${folders[@]}"
 

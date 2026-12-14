@@ -63,6 +63,32 @@ These are mounts, not copies: a skill or rule changed on the host is what the
 next session in the container reads. Tools the hooks need go into the image
 (`jq` is there; 2026-12-13 the host's seven hook test suites all pass in it).
 
+### Your own tools and logins
+
+The image has what Session Office needs and nothing of yours. What your sessions
+use on top (gh, glab, Codex, a database client, a token file one of your skills
+reads) you add in `~/.config/session-office` on your computer, never in this
+repo; `run.sh` picks it up on each start (`OFFICE_CONFIG_DIR` moves the folder).
+Copy what fits from `install/container/examples`:
+
+| file | what it does |
+|---|---|
+| `Dockerfile` | built `FROM session-office` after the base image: the tools. The example adds gh and the Codex CLI, with glab and a browser for Playwright commented out |
+| `mounts` | the files and folders those tools keep their logins in, one per line (`~` allowed, `#` starts a comment), mounted at the same path: read-only, or read-write with `:rw` (a CLI that refreshes its own token, like `~/.codex`). A path that is not on your computer is skipped and said so |
+| `env` | `KEY=value` lines handed to the container (`docker --env-file`) |
+
+So you log in to each tool once on your computer, as you do now, and the
+sessions in the container use the same login. With the Codex CLI in your image,
+a new office starts with Codex on. A login kept only in the macOS keychain is
+still out of reach (open question 4).
+
+Owners: on a Mac, Docker Desktop shows your files to the container's user as its
+own. On Linux (and WSL), `run.sh` builds the image with your user and group ids,
+so the container can read a `0600` key under `~/.ssh` and what it writes in your
+projects is yours. The folders above a mount inside the home volume
+(`~/.config` for `~/.config/gh`) are made beforehand, owned by the container's
+user, so other tools can still write next to it.
+
 ## What a session can and cannot do in it
 
 The container is where the sessions work, so their tools must be there:
@@ -75,13 +101,14 @@ The container is where the sessions work, so their tools must be there:
   at the same path; `OFFICE_OUTBOX` changes it). There is no clipboard in the
   container, nor on a Mac any more: text to paste comes in a code block with a
   複製 button on the page.
-- **Tools** (git is there; gh, dotnet, a database client…) go into the image,
-  and their logins in through mounts or environment variables. The macOS
-  keychain is not reachable.
+- **Tools** (git is there; gh, dotnet, a database client…) go into your own
+  `Dockerfile`, and their logins in through `mounts` or `env` (see above). The
+  macOS keychain is not reachable.
 - **Docker inside** (tests that run `docker compose`) needs the host's Docker
   socket mounted.
 - **Claude in Chrome** talks to the host's Chrome and does not reach in.
-- **Codex** is off in the container's config until its CLI and login are added.
+- **Codex** is on when your own `Dockerfile` adds its CLI (and `mounts` its
+  login, `~/.codex:rw`); off otherwise.
 
 So it suits Linux and Windows users, and anyone who wants their sessions
 boxed in. A Mac user keeps the iTerm2 edition.
@@ -89,9 +116,9 @@ boxed in. A Mac user keeps the iTerm2 edition.
 ## Open questions
 
 1. Does tmux's mouse mode make switching windows easy enough for someone who has never used tmux, or should the page show the key for each desk (`Ctrl+b 3`)?
-2. Which tools go into the base image, and which does each person add in their own image built `FROM` it?
+2. ✅ Which tools go into the base image: only what Session Office needs; each person adds theirs in `~/.config/session-office/Dockerfile`, built `FROM` it (2026-12-14).
 3. Can one image serve both Windows (Docker Desktop) and Linux hosts without changes to `run.sh`? A PowerShell `run.ps1` is likely needed.
-4. Logins kept in the macOS keychain (a site's saved password for a scheduled log-in, a CI token, a jump host key) cannot be read in the container. Working as on a Mac needs a way to bring them in: a file only the user can read, mounted read-only, or environment variables from a secrets manager. Not designed yet (2026-12-12).
+4. Logins kept in the macOS keychain (a site's saved password for a scheduled log-in, a CI token, a jump host key) cannot be read in the container. Working as on a Mac needs a way to bring them in: a file only the user can read, mounted read-only, or environment variables from a secrets manager. A login kept in a file now comes in through `mounts` (2026-12-14); one kept only in the keychain still needs copying out to a file the user alone can read, which each person decides for themselves.
 
 ## Steps
 

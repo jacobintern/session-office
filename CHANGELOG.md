@@ -283,7 +283,11 @@ under **Unreleased**.
   hooks and settings from `~/.claude` (read-only) and the projects' memory
   (read-write), so sessions in it behave as they do on the host. The mod opens, closes and
   switches tabs through tmux there (`CLAUDE_OFFICE_TERMINAL`, or a session
-  started inside tmux) and through iTerm2 otherwise. Design notes:
+  started inside tmux) and through iTerm2 otherwise. Your own tools and their
+  logins stay on your computer, in `~/.config/session-office`: a `Dockerfile`
+  built `FROM session-office` (gh, glab, Codex…), a `mounts` list of the files
+  and folders holding their logins (same path, read-only or `:rw`), and an
+  `env` file; examples in `install/container/examples`. Design notes:
   `docs/container-edition.md`.
 - `install/deploy-mod.sh` puts `mod/` live at `~/.claude/office/live-mod` for a
   `CLAUDE_CODE_PLUGIN_DIRS` setup, so editing the repository no longer reloads
