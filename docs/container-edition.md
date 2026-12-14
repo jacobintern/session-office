@@ -83,8 +83,9 @@ sessions in the container use the same login. With the Codex CLI in your image,
 a new office starts with Codex on. A login kept only in the macOS keychain comes
 in through `env.sh` (2026-12-14: glab on a company GitLab this way).
 
-Owners: on a Mac, Docker Desktop shows your files to the container's user as its
-own. On Linux (and WSL), `run.sh` builds the image with your user and group ids,
+Owners: the container's user has your home path in `/etc/passwd` as well as in
+`HOME`, so ssh finds `~/.ssh` (it asks the system, not `HOME`). On a Mac, Docker
+Desktop shows your files to the container's user as its own. On Linux (and WSL), `run.sh` builds the image with your user and group ids,
 so the container can read a `0600` key under `~/.ssh` and what it writes in your
 projects is yours. The folders above a mount inside the home volume
 (`~/.config` for `~/.config/gh`) are made beforehand, owned by the container's
@@ -105,8 +106,15 @@ The container is where the sessions work, so their tools must be there:
 - **Tools** (git is there; gh, dotnet, a database client…) go into your own
   `Dockerfile`, and their logins in through `mounts` or `env` (see above). The
   macOS keychain is not reachable.
-- **Docker inside** (tests that run `docker compose`) needs the host's Docker
-  socket mounted.
+- **Docker inside** (tests that run `docker compose`): `/var/run/docker.sock`
+  in `mounts` gives the sessions this computer's Docker (`run.sh` adds the
+  container's user to the socket's group), and the example `Dockerfile`
+  installs the CLI and compose. Since the paths are the host's, what a compose
+  file mounts from the project resolves on the host too. The example also
+  makes `/bin/sh` bash, as on a Mac: scripts run with `sh` that use `[[ ]]`,
+  `**` or `$RANDOM` stop under Debian's dash (2026-12-14: a .NET repo's
+  `mr-test.sh` passed its 202 tests in the container, exit status as on the
+  Mac).
 - **Claude in Chrome** talks to the host's Chrome and does not reach in.
 - **Codex** is on when your own `Dockerfile` adds its CLI (and `mounts` its
   login, `~/.codex:rw`); off otherwise.

@@ -6,5 +6,7 @@
 ~/.config/gh
 ~/.codex:rw
 # ~/.config/glab-cli:rw
+# this computer's Docker, for tests that run docker compose (the Dockerfile example installs the CLI)
+# /var/run/docker.sock
 # a token file one of your skills reads
 # ~/.my_api_token

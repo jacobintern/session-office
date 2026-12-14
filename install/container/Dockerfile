@@ -24,6 +24,9 @@ ARG HOST_UID=1000
 ARG HOST_GID=1000
 RUN if [ "$HOST_UID" != 1000 ] || [ "$HOST_GID" != 1000 ]; then groupmod -o -g "$HOST_GID" node && usermod -o -u "$HOST_UID" -g "$HOST_GID" node && chown -R node:node /home/node; fi
 RUN mkdir -p "$HOST_HOME/.claude" "$HOST_HOME/SessionOffice" && chown -R node:node "$HOST_HOME"
+# and the user's home in /etc/passwd too: ssh (and anything else that asks the system, not $HOME) looked in
+# /home/node/.ssh and found neither the mounted keys nor known_hosts (2026-12-14: git fetch "Host key verification failed")
+RUN usermod -d "$HOST_HOME" node
 USER node
 # updates come with a new image (CLAUDE_CODE_VERSION), not from inside a running one
 # UTF-8, or tmux shows Chinese window names and text as underscores

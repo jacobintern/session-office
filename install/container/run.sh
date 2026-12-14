@@ -10,7 +10,8 @@
 # this repo; examples in install/container/examples:
 #   Dockerfile  built FROM session-office: the tools your sessions use (gh, glab, codex, a database client…)
 #   mounts      their logins: one file or folder per line (~ allowed, # starts a comment), mounted at the same path,
-#               read-only, or read-write with :rw at the end of the line (a CLI that refreshes its own token)
+#               read-only, or read-write with :rw at the end of the line (a CLI that refreshes its own token);
+#               /var/run/docker.sock gives the sessions this computer's Docker (tests that run docker compose)
 #   env         KEY=value lines handed to the container (docker --env-file)
 #   env.sh      a script run on each start whose KEY=value lines are handed over the same way, for a login kept
 #               only in the macOS keychain (security find-generic-password -w …): it never lands in a file, though
@@ -60,6 +61,7 @@ if [ -n "$url" ]; then args+=(-e OFFICE_URL="$url"); fi
 # nothing in the container can write there (2026-12-14: mkdir ~/.config/othertool refused). They are made first,
 # owned by the container's user, by a throwaway container just before the start.
 inside=("$outbox")
+docker_sock=''
 # your tools' logins, at the same paths as here (a path that is not there is skipped, and said so)
 if [ -f "$conf/mounts" ]; then
   while IFS= read -r line || [ -n "$line" ]; do
@@ -70,6 +72,9 @@ if [ -f "$conf/mounts" ]; then
     case $line in *:rw) mode=rw; line=${line%:rw} ;; esac
     p=${line/#\~/$HOME}
     case $p in /*) ;; *) echo "mounts: skipped $line (use ~ or a full path)" >&2; continue ;; esac
+    # the Docker socket: by its own path (Docker Desktop maps that one, not the file a Mac links it to), and the
+    # container's user joins the group that owns it there (root on Docker Desktop), so docker and compose work
+    if [ "$p" = /var/run/docker.sock ]; then docker_sock=1; continue; fi
     if [ -e "$p" ]; then args+=(-v "$(real "$p"):$p:$mode"); inside+=("$p"); else echo "mounts: skipped $line (not found)" >&2; fi
   done < "$conf/mounts"
 fi
@@ -94,6 +99,15 @@ image=session-office
 if [ -f "$conf/Dockerfile" ]; then
   image="$name-local"
   docker build -t "$image" -f "$conf/Dockerfile" "$conf"
+fi
+# the Docker socket (in mounts): its group is read in the image just built
+# (rootless Docker on Linux keeps it where DOCKER_HOST says; inside, it is /var/run/docker.sock either way)
+if [ -n "$docker_sock" ]; then
+  sock=/var/run/docker.sock
+  case ${DOCKER_HOST:-} in unix://*) sock=${DOCKER_HOST#unix://} ;; esac
+  if gid=$(docker run --rm -v "$sock:/var/run/docker.sock" --entrypoint stat "$image" -c %g /var/run/docker.sock 2>/dev/null); then
+    args+=(-v "$sock:/var/run/docker.sock" --group-add "$gid")
+  else echo "mounts: skipped the Docker socket ($sock is not there)" >&2; fi
 fi
 parents=()
 for p in "${inside[@]}"; do
