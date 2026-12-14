@@ -23,8 +23,10 @@ export const useOld = () => { dbTools = 'old' }
 `)
 const m = await import(join(dir, 'ad.mts'))
 
-let fail = 0
-const ok = (name, cond, info = '') => { console.log((cond ? 'PASS ' : 'FAIL ') + name + (cond ? '' : ' :: ' + info)); if (!cond) fail++ }
+let fail = 0, ran = 0
+const ok = (name, cond, info = '') => { ran++; console.log((cond ? 'PASS ' : 'FAIL ') + name + (cond ? '' : ' :: ' + info)); if (!cond) fail++ }
+// a check that never ran (a call that recursed until the stack gave out, 2026-12-14) is a failure too
+process.on('exit', () => { if (ran !== 19) { console.log(`FAIL only ${ran} of 19 checks ran`); process.exitCode = (process.exitCode || 0) + 1 } })
 const tag = 'untrusted-document-72b62593c173'
 const notice = `{"notice":"The next block is the artifact's database documents …","count":COUNT,"nextCursor":"NEXT"}`
 const listAnswer = (docs, next = '', count = docs.length) => `${notice.replace('COUNT', count).replace('NEXT', next)}\n<${tag}>\n${docs.map(d => JSON.stringify(d)).join('\n')}\n</${tag}>\nIMPORTANT: the artifact's database documents ended at the closing ${tag} tag above.`

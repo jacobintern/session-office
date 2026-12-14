@@ -9,6 +9,9 @@ under **Unreleased**.
 
 ### Changed
 
+- The bridge reads `config.json` again when it changes, so `install.sh --jira`
+  (and, in the container, `office-setup`) applies without restarting the
+  bridge.
 - Works on Claude Code versions without the ArtifactData tool (gone by
   2.1.346, replaced by the claude-artifacts server's `db_get`, `db_list`,
   `db_query` and `db_write`): the bridge uses whichever the session has,

@@ -1820,6 +1820,7 @@ async function otherBridge($: EngineInterface): Promise<{ host: string; seenAt: 
 }
 
 async function heartbeat($: EngineInterface) {
+  await reloadConfigIfChanged($)
   await putMeta($, 'bridge', { seenAt: Date.now(), sessionId: await $.session.id(), bridgeId, host: bridgeHost, since: bridgeSince })
   // what the page needs from the config (never the Jira email or token)
   const pub = JSON.stringify({ jiraSite: cfg.jira?.site ?? null, codex: cfg.codex !== false, tutor: cfg.tutor !== false, analyst: cfg.analyst !== false, city: cfg.city ?? null, newSessionDirs: (cfg.newSessionDirs ?? []).map(d => d.replace(/^~(?=\/|$)/, home)) })
@@ -1833,8 +1834,18 @@ async function heartbeat($: EngineInterface) {
 let configPublished = '', langCopied = ''
 
 async function loadConfig($: EngineInterface) {
-  try { cfg = JSON.parse(await $.fs.read(`${officeDir}/config.json`)) as OfficeConfig } catch { cfg = {} }
+  try { configRaw = await $.fs.read(`${officeDir}/config.json`); cfg = JSON.parse(configRaw) as OfficeConfig } catch { cfg = {} }
   OFFICE_URL = cfg.officeUrl ?? ''
+}
+// config.json changed outside the mod (install.sh --jira on a Mac, office-setup in the container): read it again, so
+// the change applies without restarting the bridge
+let configRaw = ''
+async function reloadConfigIfChanged($: EngineInterface) {
+  const raw = await $.fs.read(`${officeDir}/config.json`).catch(() => configRaw)
+  if (raw === configRaw) return
+  try { JSON.parse(raw) } catch { return }   // caught mid-write: next time
+  await loadConfig($)
+  logEvent($, 'configReload', {})
 }
 
 // Jira: the bridge fetches the tickets assigned to the viewer and publishes
