@@ -58,7 +58,7 @@ See [docs/token-cost.md](docs/token-cost.md).
 
 | | needed | paid? | check |
 |---|---|---|---|
-| macOS + [iTerm2](https://iterm2.com) | yes | free | the bridge runs in an iTerm2 tab, kept alive by launchd |
+| macOS + [iTerm2](https://iterm2.com), or Docker | yes | free | the bridge runs in an iTerm2 tab, kept alive by launchd; with Docker (Linux, Windows, or a Mac) see *Container edition* instead |
 | A claude.ai plan with Claude Code: Pro, Max, Ultra, Team or Enterprise | yes | **paid** — the Free plan has no Claude Code, no artifact database (`db`), and cannot publish from Claude Code | `claude --version` (tested on 2.1.311) |
 | Pipoya's sprite pack + node | yes, once | free (the pack may not be redistributed) | see *Sprites* |
 | Jira Cloud API token | no | your own Jira account | for the Jira column |
@@ -117,6 +117,51 @@ fix for anything that fails.
 
 6. Check: `./install/install.sh --check` in a shell, or `/office doctor` in any
    session. Then open a new `claude` session: it shows up at a desk on the page.
+
+## Container edition
+
+The same office in one Linux container, for Linux, Windows (Docker Desktop or
+WSL), or a Mac where you would rather box the sessions in. No iTerm2: the
+sessions run in tmux windows inside the container, and closing your terminal
+leaves them running. Design notes and the details:
+[docs/container-edition.md](docs/container-edition.md).
+
+1. Publish your copy of the page (*Install*, step 3), or use the one you have.
+2. Start it with your project folders:
+
+   ```sh
+   install/container/run.sh <published page URL> ~/projects [more folders…]
+   ```
+
+   It runs with your own `HOME` path and mounts each folder where it is on
+   your computer, with your rules, skills, hooks and settings from `~/.claude`
+   (read-only) and the projects' memory, so sessions in it work as they do
+   outside. On the first start it runs `office-setup` in your terminal: the
+   Claude login, Jira, and the Codex login.
+3. From then on:
+
+   | to | run |
+   |---|---|
+   | start it again (same folders, same logins) | `install/container/run.sh` |
+   | change the logins or Jira, with no restart | `docker exec -it session-office office-setup` (or `… office-setup jira`) |
+   | look inside | `docker exec -it session-office tmux attach`: click a window's name, `Ctrl+b d` leaves |
+   | update Claude Code or the image | `install/container/run.sh` again (it rebuilds; `CLAUDE_CODE_VERSION` picks a version) |
+
+4. Your own tools and logins stay on your computer, in
+   `~/.config/session-office`, never in this repository (examples in
+   `install/container/examples`):
+
+   | file | for |
+   |---|---|
+   | `Dockerfile` | the tools your sessions use (gh, glab, Codex, a database client…), built `FROM session-office` |
+   | `mounts` | the files and folders their logins live in, mounted at the same path; `/var/run/docker.sock` for tests that run `docker compose` |
+   | `env` | variables |
+   | `env.sh` | a script whose `KEY=value` lines become variables on each start: a login kept only in the macOS keychain |
+   | `keychain` | keychain items skills read with `security find-generic-password`; the container answers them the same way |
+
+One page, one bridge: if a Mac bridge and a container (or two computers) sync
+the same page, the one that started later stands by and the page says so. To
+use both, publish a second page for one of them.
 
 ## Updating
 

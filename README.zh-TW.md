@@ -36,7 +36,7 @@ session ─(office mod)→ ~/.claude/office/desks/<id>.json
 
 | | 必要 | 要錢嗎 | 怎麼確認 |
 |---|---|---|---|
-| macOS + [iTerm2](https://iterm2.com) | 是 | 免費 | bridge 跑在 iTerm2 分頁裡，由 launchd 維持運作 |
+| macOS + [iTerm2](https://iterm2.com)，或 Docker | 是 | 免費 | bridge 跑在 iTerm2 分頁裡，由 launchd 維持運作；用 Docker（Linux、Windows 或 Mac）的話改看〈容器版〉 |
 | 含 Claude Code 的 claude.ai 方案：Pro、Max、Ultra、Team 或 Enterprise | 是 | **付費**。Free 方案沒有 Claude Code、沒有 artifact 資料庫（`db`）、也不能從 Claude Code 發佈 | `claude --version`（2.1.311 測試過） |
 | Pipoya 人物素材包 + node | 是，只需一次 | 免費（素材包不可轉散布） | 見〈人物圖〉 |
 | Jira Cloud API token | 否 | 你自己的 Jira 帳號 | Jira 欄位才需要 |
@@ -84,6 +84,47 @@ session ─(office mod)→ ~/.claude/office/desks/<id>.json
    之後 watchdog 會自己把 bridge 顧好：iTerm2 沒開（例如重開機後）會先把它開起來；bridge 超過 3 分鐘沒同步（卡在確認視窗）會把它換掉。
 
 6. 檢查：在終端機跑 `./install/install.sh --check`，或在任一個 session 打 `/office doctor`。接著開一個新的 `claude` session，它就會出現在頁面的桌子上。
+
+## 容器版
+
+同一套辦公室，跑在一個 Linux 容器裡。適合 Linux、Windows（Docker Desktop 或 WSL），
+或想把 session 關在容器裡的 Mac。不需要 iTerm2：session 跑在容器裡的 tmux 視窗，
+關掉終端機它們也會繼續跑。設計說明與細節見
+[docs/container-edition.md](docs/container-edition.md)。
+
+1. 發佈你自己的頁面（〈安裝〉第 3 步），已經有的話直接用。
+2. 帶著你的專案資料夾啟動：
+
+   ```sh
+   install/container/run.sh <發佈好的頁面網址> ~/projects [其他資料夾…]
+   ```
+
+   容器用的是你自己的 `HOME` 路徑，每個資料夾都掛在跟你電腦上一樣的位置；
+   `~/.claude` 裡的規則、skill、hook、設定以唯讀方式帶進去，專案的 memory 可讀寫。
+   所以 session 在裡面的行為跟在外面一樣。第一次啟動時會在你的終端機跑
+   `office-setup`：Claude 登入、Jira、Codex 登入。
+3. 之後：
+
+   | 要做的事 | 指令 |
+   |---|---|
+   | 再次啟動（沿用資料夾和登入） | `install/container/run.sh` |
+   | 改登入或 Jira，不用重開 | `docker exec -it session-office office-setup`（只改 Jira 就加 `jira`） |
+   | 進去看 | `docker exec -it session-office tmux attach`：點分頁名稱切換，`Ctrl+b d` 離開 |
+   | 更新 Claude Code 或 image | 再跑一次 `install/container/run.sh`（會重建；用 `CLAUDE_CODE_VERSION` 指定版本） |
+
+4. 你自己的工具和登入放在你電腦的 `~/.config/session-office`，不會進這個 repo
+   （範例在 `install/container/examples`）：
+
+   | 檔案 | 用途 |
+   |---|---|
+   | `Dockerfile` | session 要用的工具（gh、glab、Codex、資料庫用戶端…），以 `session-office` 為底建置 |
+   | `mounts` | 這些工具存登入資料的檔案或資料夾，掛在一樣的路徑；加 `/var/run/docker.sock` 就能跑 `docker compose` 的測試 |
+   | `env` | 環境變數 |
+   | `env.sh` | 每次啟動時執行，印出的 `KEY=value` 會變成環境變數：用在只存在 macOS 鑰匙圈的登入 |
+   | `keychain` | skill 用 `security find-generic-password` 讀的鑰匙圈項目；容器裡照同樣的方式回答 |
+
+一個頁面只能接一台 bridge：Mac 和容器（或兩台電腦）接同一個頁面時，後開的那台會待命，
+頁面上會顯示警告。兩台都要用，就替其中一台另外發佈一個頁面。
 
 ## 更新
 
