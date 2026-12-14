@@ -975,18 +975,112 @@ const permRelayed: Record<string, number> = {}
 
 async function ensureTool($: EngineInterface) {
   if (toolReady) return true
-  const has = async () => (await $.tool.list()).some(t => t.name === 'ArtifactData')
-  if (!(await has())) {
+  const names = async () => new Set((await $.tool.list()).map(t => t.name))
+  // the bridge uses all four of the new tools: any one not loaded yet is searched for
+  const NEW_TOOLS = ['get', 'list', 'query', 'write'].map(n => NEW_DB + n)
+  const allNew = (h: Set<string>) => NEW_TOOLS.every(n => h.has(n))
+  let have = await names()
+  if (!have.has('ArtifactData') && !allNew(have)) {
     try {
       await $.tool.call({ tool: 'ToolSearch', query: 'select:ArtifactData', max_results: 1 })
+      have = await names()
+      if (!have.has('ArtifactData')) await $.tool.call({ tool: 'ToolSearch', query: `select:${NEW_TOOLS.filter(n => !have.has(n)).join(',')}`, max_results: 4 })
     } catch (error) {
       report($, `ToolSearch failed: ${String(error)}`)
       return false
     }
+    have = await names()
   }
-  toolReady = await has()
-  if (!toolReady) report($, 'ArtifactData tool is not available in this session')
+  dbTools = have.has('ArtifactData') ? 'old' : allNew(have) ? 'new' : ''
+  toolReady = dbTools !== ''
+  if (!toolReady) report($, 'neither the ArtifactData tool nor the claude-artifacts db tools are available in this session')
   return toolReady
+}
+
+// Claude Code dropped the ArtifactData tool (gone by 2.1.346, 2026-12) for the claude-artifacts MCP server's db_*
+// tools. Every database call goes through adCall, which keeps ArtifactData's call shape and, on the new tools, hands
+// back what the old tool printed: one {"id","version","data"} line per document, "version N" after a write, and an
+// error as words with no version number in them (the new tools' refusal carries the document's "version", which
+// wroteOk would take for a write that went through). So the callers, docsIn and wroteOk stay as they were.
+const NEW_DB = 'mcp__claude-artifacts__db_'
+let dbTools: 'old' | 'new' | '' = ''
+type AdArgs = { action: string; url: string; collection: string; doc_id?: string; data?: Record<string, unknown>; if_version?: number; query?: { where?: unknown[][]; limit?: number } }
+const UNTRUSTED_OPEN = /<untrusted-document-[0-9a-f]+>/
+// the documents inside a db_ answer's untrusted-document tag (the summary before it, the reminder after it)
+function insideTag(text: string): string {
+  const open = UNTRUSTED_OPEN.exec(text)
+  if (!open) return ''
+  const rest = text.slice(open.index + open[0].length)
+  const close = rest.indexOf(open[0].replace('<', '</'))
+  return close < 0 ? rest : rest.slice(0, close)
+}
+function summaryOf(text: string): Record<string, unknown> {
+  const open = UNTRUSTED_OPEN.exec(text)
+  try { return JSON.parse((open ? text.slice(0, open.index) : text).trim()) as Record<string, unknown> } catch { return {} }
+}
+function errorWords(text: string): string | null {
+  const e = (summaryOf(text) as { error?: { code?: string; message?: string } }).error
+  if (e) return `error: ${e.code ?? ''} ${e.message ?? ''}`.replace(/\d+/g, '#')
+  return null
+}
+async function adCall($: EngineInterface, a: AdArgs): Promise<unknown> {
+  if (dbTools !== 'new') return $.tool.call({ tool: 'ArtifactData', ...a })
+  const slug = a.url
+  const run = async (tool: string, input: Record<string, unknown>) => textOf(await $.tool.call({ tool: NEW_DB + tool, slug, ...input }))
+  try {
+    if (a.action === 'get') {
+      const path = `${a.collection}/${a.doc_id}`
+      let text = await run('get', { path })
+      const err = errorWords(text)
+      if (err) return { text: err }
+      const head = summaryOf(text) as { exists?: boolean; version?: number; nextCursor?: string }
+      if (!head.exists) return { text: '' }
+      // a document too large for one answer comes in parts, each answer naming the next
+      let body = insideTag(text).trim()
+      for (let cursor = head.nextCursor, n = 0; cursor && n < 50; n++) {
+        text = await run('get', { path, cursor })
+        body += insideTag(text).trim()
+        cursor = (summaryOf(text) as { nextCursor?: string }).nextCursor
+      }
+      return { text: JSON.stringify({ id: a.doc_id, version: head.version, data: JSON.parse(body) }) }
+    }
+    if (a.action === 'list' || a.action === 'query') {
+      // Read in pages of 50, and check each page's count against the documents that came back: an MCP answer can be
+      // cut short (MAX_MCP_OUTPUT_TOKENS), and a desk missing from a short list would be deleted from the page. A
+      // short page fails the whole read, so the tick writes and deletes nothing. A document too large for a list
+      // (tooLarge, no data) is read on its own.
+      const where = (a.query?.where ?? []).map(([field, op, value]) => ({ field, op, value }))
+      const want = a.query?.limit ?? 100
+      const lines: string[] = []
+      for (let cursor: string | undefined, n = 0; n < 40; n++) {
+        const text = await run(a.action, { collection: a.collection, limit: Math.min(50, want - lines.length), ...(where.length ? { where } : {}), ...(cursor ? { cursor } : {}) })
+        const err = errorWords(text)
+        if (err) return { text: err }
+        const head = summaryOf(text) as { count?: number; nextCursor?: string }
+        const docs = insideTag(text).split('\n').filter(l => l.startsWith('{'))
+        if (typeof head.count === 'number' && docs.length !== head.count) return { text: `error: the ${a.action} answer was cut short (${docs.length} of ${head.count} documents)`.replace(/\d+/g, '#') }
+        for (const line of docs) {
+          const d = JSON.parse(line) as { id?: string; data?: unknown; tooLarge?: boolean }
+          if (d.data === undefined && d.id) {
+            const one = textOf(await adCall($, { action: 'get', url: a.url, collection: a.collection, doc_id: d.id }))
+            if (!one.startsWith('{')) return { text: `error: could not read a large document in full: ${one.slice(0, 100)}`.replace(/\d+/g, '#') }
+            lines.push(one)
+          } else lines.push(line)
+        }
+        cursor = head.nextCursor || undefined
+        if (!cursor || lines.length >= want) break
+      }
+      return { text: lines.join('\n') }
+    }
+    const op = a.action === 'set' ? 'set' : a.action === 'update' ? 'update' : 'delete'
+    const text = await run('write', { ops: [{ op, path: `${a.collection}/${a.doc_id}`, ...(op !== 'delete' ? { data: a.data ?? {} } : {}), ...(a.if_version !== undefined ? { ifVersion: a.if_version } : {}) }] })
+    const err = errorWords(text)
+    if (err) return { text: err }
+    const v = (summaryOf(text) as { results?: { version?: number }[] }).results?.[0]?.version
+    return { text: typeof v === 'number' ? `version ${v}` : `${op} done` }
+  } catch (error) {
+    return { text: `error: ${String(error).replace(/\d+/g, '#')}` }
+  }
 }
 
 // The tool's printed text, wherever the call result carries it.
@@ -1034,7 +1128,7 @@ async function saveAttachments($: EngineInterface, refs: string[]): Promise<stri
       const got: { id: string; version?: number }[] = []
       for (let k = 0; k < Number(n); k++) {
         const partId = `${docId}-p${k}`
-        const doc = docsIn(await $.tool.call({ tool: 'ArtifactData', action: 'get', url: OFFICE_URL, collection: ATTACHMENTS, doc_id: partId }))[0]
+        const doc = docsIn(await adCall($, { action: 'get', url: OFFICE_URL, collection: ATTACHMENTS, doc_id: partId }))[0]
         if (typeof doc?.data.b64 !== 'string') throw new Error(`part ${k} missing`)
         b64 += doc.data.b64; mime = doc.data.mime; name = doc.data.name
         got.push({ id: partId, version: doc.version })
@@ -1043,7 +1137,7 @@ async function saveAttachments($: EngineInterface, refs: string[]): Promise<stri
       const path = typeof name === 'string' ? `${filesDir()}/${docId}-${safeName(name)}` : `${imagesDir()}/${docId}.${ext}`
       await $.process.run(['base64', '-D', '-o', path], { stdin: b64, timeoutMs: 60_000 })
       out.push(path)
-      for (const g of got) await $.tool.call({ tool: 'ArtifactData', action: 'delete', url: OFFICE_URL, collection: ATTACHMENTS, doc_id: g.id, ...(typeof g.version === 'number' ? { if_version: g.version } : {}) })
+      for (const g of got) await adCall($, { action: 'delete', url: OFFICE_URL, collection: ATTACHMENTS, doc_id: g.id, ...(typeof g.version === 'number' ? { if_version: g.version } : {}) })
     } catch (error) {
       report($, `attachment ${docId} could not be saved: ${String(error)}`)
     }
@@ -1075,8 +1169,8 @@ const BOARD_WAKE_CONTEXT = (by: string) => `# Why this turn started (Session Off
 async function writeBoard($: EngineInterface, root: string, b: { version?: number; notes: Note[] }): Promise<boolean> {
   const data = { project: root, notes: b.notes }
   const wrote = b.version === undefined
-    ? await $.tool.call({ tool: 'ArtifactData', action: 'set', url: OFFICE_URL, collection: BOARDS, doc_id: boardId(root), data })
-    : await $.tool.call({ tool: 'ArtifactData', action: 'update', url: OFFICE_URL, collection: BOARDS, doc_id: boardId(root), data, if_version: b.version })
+    ? await adCall($, { action: 'set', url: OFFICE_URL, collection: BOARDS, doc_id: boardId(root), data })
+    : await adCall($, { action: 'update', url: OFFICE_URL, collection: BOARDS, doc_id: boardId(root), data, if_version: b.version })
   if (!wroteOk(wrote)) { report($, `board for ${root} not written: ${JSON.stringify(wrote).slice(0, 160)}`); return false }
   const m = /"version"\s*:\s*(\d+)|version (\d+)/.exec(JSON.stringify(wrote))
   b.version = Number(m?.[1] ?? m?.[2])
@@ -1196,7 +1290,7 @@ async function syncTasks($: EngineInterface, desks: Desk[]) {
   const roots = new Map<string, string>()
   for (const d of desks) { const r = rootOf(d.project); if (r) roots.set(d.id, r) }
   const lists: Record<string, { version?: number; items: Task[] }> = {}
-  for (const doc of docsIn(await $.tool.call({ tool: 'ArtifactData', action: 'list', url: OFFICE_URL, collection: TASKS, query: { limit: 200 } }))) {
+  for (const doc of docsIn(await adCall($, { action: 'list', url: OFFICE_URL, collection: TASKS, query: { limit: 200 } }))) {
     if (typeof doc.data.project === 'string') lists[doc.data.project] = { version: doc.version, items: Array.isArray(doc.data.items) ? (doc.data.items as Task[]) : [] }
   }
   let posts: string[] = []
@@ -1225,8 +1319,8 @@ async function syncTasks($: EngineInterface, desks: Desk[]) {
       }
       const data = { project: root, items }
       const wrote = l.version === undefined
-        ? await $.tool.call({ tool: 'ArtifactData', action: 'set', url: OFFICE_URL, collection: TASKS, doc_id: boardId(root), data })
-        : await $.tool.call({ tool: 'ArtifactData', action: 'update', url: OFFICE_URL, collection: TASKS, doc_id: boardId(root), data, if_version: l.version })
+        ? await adCall($, { action: 'set', url: OFFICE_URL, collection: TASKS, doc_id: boardId(root), data })
+        : await adCall($, { action: 'update', url: OFFICE_URL, collection: TASKS, doc_id: boardId(root), data, if_version: l.version })
       if (!wroteOk(wrote)) { report($, `tasks for ${root} not written: ${JSON.stringify(wrote).slice(0, 160)}`); continue }
       const m = /"version"\s*:\s*(\d+)|version (\d+)/.exec(JSON.stringify(wrote))
       lists[root] = { version: Number(m?.[1] ?? m?.[2]), items }
@@ -1263,7 +1357,7 @@ async function syncBoards($: EngineInterface, desks: Desk[]) {
   for (const d of desks) if (!roots.has(d.id) && boardsWritten[d.id] !== '') { await $.process.run(['rm', '-f', boardFile(d.id)], { timeoutMs: 5000 }); boardsWritten[d.id] = '' }
   if (!roots.size) return
   const boards: Record<string, { version?: number; notes: Note[] }> = {}
-  for (const doc of docsIn(await $.tool.call({ tool: 'ArtifactData', action: 'list', url: OFFICE_URL, collection: BOARDS, query: { limit: 200 } }))) {
+  for (const doc of docsIn(await adCall($, { action: 'list', url: OFFICE_URL, collection: BOARDS, query: { limit: 200 } }))) {
     if (typeof doc.data.project === 'string') boards[doc.data.project] = { version: doc.version, notes: Array.isArray(doc.data.notes) ? (doc.data.notes as Note[]) : [] }
   }
   // no card wakes anyone (2026-12-07): of 18 wakes, 15 ended in 1-3 seconds having read the card and done nothing.
@@ -1594,7 +1688,7 @@ const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
 const asQuote = (s: string) => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
 
 async function openRequestedSessions($: EngineInterface) {
-  const found = await $.tool.call({ tool: 'ArtifactData', action: 'query', url: OFFICE_URL, collection: REQUESTS, query: { where: [['status', '==', 'pending']], limit: 20 } })
+  const found = await adCall($, { action: 'query', url: OFFICE_URL, collection: REQUESTS, query: { where: [['status', '==', 'pending']], limit: 20 } })
   for (const doc of docsIn(found)) {
     const id = String(doc.data.id)
     if (requested.has(id)) continue
@@ -1604,7 +1698,7 @@ async function openRequestedSessions($: EngineInterface) {
     const title = typeof doc.data.title === 'string' ? doc.data.title.trim() : ''
     const project = typeof doc.data.project === 'string' ? doc.data.project.trim().slice(0, 60) : ''
     const mark = async (status: string, extra: Record<string, unknown> = {}) => {
-      await $.tool.call({ tool: 'ArtifactData', action: 'update', url: OFFICE_URL, collection: REQUESTS, doc_id: id, data: { status, ...extra }, ...(doc.version !== undefined ? { if_version: doc.version } : {}) })
+      await adCall($, { action: 'update', url: OFFICE_URL, collection: REQUESTS, doc_id: id, data: { status, ...extra }, ...(doc.version !== undefined ? { if_version: doc.version } : {}) })
     }
     let isDir = false
     try { isDir = (await $.fs.stat(cwd)).kind === 'dir' } catch { isDir = false }
@@ -1665,12 +1759,12 @@ async function putDoc($: EngineInterface, collection: string, docId: string, dat
   const write = async () => {
     const v = collection === 'meta' ? metaVersions[docId] : docVersions[key]
     // meta documents are merged as before; the others are replaced whole, so an entry that went away goes from the page too
-    return $.tool.call({ tool: 'ArtifactData', action: v !== undefined && collection === 'meta' ? 'update' : 'set', url: OFFICE_URL, collection, doc_id: docId, data, ...(v !== undefined ? { if_version: v } : {}) })
+    return adCall($, { action: v !== undefined && collection === 'meta' ? 'update' : 'set', url: OFFICE_URL, collection, doc_id: docId, data, ...(v !== undefined ? { if_version: v } : {}) })
   }
   const keep = (v: number | undefined) => { if (collection === 'meta') metaVersions[docId] = v; else docVersions[key] = v }
   let wrote = await write()
   if (!wroteOk(wrote)) {
-    const got = docsIn(await $.tool.call({ tool: 'ArtifactData', action: 'get', url: OFFICE_URL, collection, doc_id: docId }))
+    const got = docsIn(await adCall($, { action: 'get', url: OFFICE_URL, collection, doc_id: docId }))
     keep(got[0]?.version)
     wrote = await write()
   }
@@ -1679,14 +1773,60 @@ async function putDoc($: EngineInterface, collection: string, docId: string, dat
   return wroteOk(wrote)
 }
 
+// One page, one bridge. Two bridges on a page (the Mac and a container, or two computers with the same officeUrl)
+// delete each other's desks every tick, since each drops the rows it has no desk file for, and both open the same
+// requested session. So a bridge that finds another one's heartbeat on the page, fresh, stands by and says so on
+// the page instead of syncing; of two, the one that started first keeps going (a tie goes to the smaller id). The id
+// lives in the office folder, so a bridge restarted on the same computer is the same bridge, not a second one.
+const BRIDGE_CLASH_MS = 60_000
+let bridgeId = '', bridgeHost = '', bridgeSince = 0, bridgeSession = ''
+let standingBy: { host: string; seenAt: number } | null = null
+let clearChecks = 0
+// The other bridge's heartbeat as last read, and when (by this computer's clock) it last moved. Its freshness is
+// judged by whether it keeps moving, on this clock alone, so two computers whose clocks disagree still agree; only
+// the first sight of it has nothing but its time stamp to go on.
+let seenOther = { id: '', seenAt: 0, movedAt: 0 }
+async function otherBridge($: EngineInterface): Promise<{ host: string; seenAt: number } | null> {
+  if (!bridgeId) {
+    bridgeSince = Date.now()
+    const idPath = `${officeDir}/bridge-id`
+    bridgeId = (await $.fs.read(idPath).catch(() => '')).trim()
+    if (!bridgeId) { bridgeId = Math.random().toString(36).slice(2, 10) + Date.now().toString(36); await $.fs.write(idPath, bridgeId).catch(() => {}) }
+    const name = await $.process.run(['hostname', '-s'], { timeoutMs: 5000 }).catch(() => null)
+    bridgeHost = (await $.env.get('CLAUDE_OFFICE_HOST')) || name?.stdout.trim() || bridgeId
+    bridgeSession = await $.session.id()
+  }
+  const got = await adCall($, { action: 'get', url: OFFICE_URL, collection: 'meta', doc_id: 'bridge' })
+  const doc = docsIn(got)[0]
+  if (!doc && /deny|refused|error/i.test(textOf(got)) && !/not found|no such|does not exist/i.test(textOf(got))) throw new Error(textOf(got).slice(0, 200))
+  const b = (doc?.data ?? {}) as { bridgeId?: string; host?: string; since?: number; seenAt?: number; sessionId?: string }
+  // a bridge from before this check writes no id: nothing to compare with
+  if (!b.bridgeId) return null
+  const now = Date.now()
+  // the same id from another session is a second bridge on this computer (one started by hand beside the watchdog's)
+  if (b.bridgeId === bridgeId && (!b.sessionId || b.sessionId === bridgeSession)) {
+    // its own heartbeat from before the mod reloaded: keep the start time it had, or every reload would make the
+    // bridge that runs the younger one and hand the page to the one standing by
+    if (b.since && b.since < bridgeSince && now - (b.seenAt ?? 0) < BRIDGE_CLASH_MS) bridgeSince = b.since
+    return null
+  }
+  const otherKey = `${b.bridgeId}/${b.sessionId ?? ''}`
+  if (otherKey !== seenOther.id) seenOther = { id: otherKey, seenAt: b.seenAt ?? 0, movedAt: Math.min(now, b.seenAt ?? 0) }
+  else if ((b.seenAt ?? 0) !== seenOther.seenAt) seenOther = { ...seenOther, seenAt: b.seenAt ?? 0, movedAt: now }
+  if (now - seenOther.movedAt > BRIDGE_CLASH_MS) return null
+  const since = b.since ?? 0
+  if (since > bridgeSince || (since === bridgeSince && otherKey > `${bridgeId}/${bridgeSession}`)) return null
+  return { host: b.host || b.bridgeId, seenAt: b.seenAt ?? 0 }
+}
+
 async function heartbeat($: EngineInterface) {
-  await putMeta($, 'bridge', { seenAt: Date.now(), sessionId: await $.session.id() })
+  await putMeta($, 'bridge', { seenAt: Date.now(), sessionId: await $.session.id(), bridgeId, host: bridgeHost, since: bridgeSince })
   // what the page needs from the config (never the Jira email or token)
   const pub = JSON.stringify({ jiraSite: cfg.jira?.site ?? null, codex: cfg.codex !== false, tutor: cfg.tutor !== false, analyst: cfg.analyst !== false, city: cfg.city ?? null, newSessionDirs: (cfg.newSessionDirs ?? []).map(d => d.replace(/^~(?=\/|$)/, home)) })
   if (pub !== configPublished && (await putMeta($, 'config', JSON.parse(pub)))) configPublished = pub
   // the page's 中 / EN switch, for the sessions' reply language and headings (readUiLang)
   try {
-    const l = docsIn(await $.tool.call({ tool: 'ArtifactData', action: 'get', url: OFFICE_URL, collection: 'prefs', doc_id: 'lang' }))[0]?.data?.lang
+    const l = docsIn(await adCall($, { action: 'get', url: OFFICE_URL, collection: 'prefs', doc_id: 'lang' }))[0]?.data?.lang
     if ((l === 'zh' || l === 'en') && l !== langCopied) { await $.fs.write(langPath(), JSON.stringify({ lang: l, at: Date.now() })); langCopied = l }
   } catch { /* the page has not written it yet */ }
 }
@@ -1941,9 +2081,9 @@ const codexAskDir = () => `${officeDir}/codex`
 let codexAsk: { id: string; pidFile: string } | null = null
 async function serveCodexAsks($: EngineInterface) {
   if (cfg.codex === false) return
-  const found = docsIn(await $.tool.call({ tool: 'ArtifactData', action: 'query', url: OFFICE_URL, collection: CODEX_ASKS, query: { where: [['status', 'in', ['pending', 'running']]], limit: 20 } }))
+  const found = docsIn(await adCall($, { action: 'query', url: OFFICE_URL, collection: CODEX_ASKS, query: { where: [['status', 'in', ['pending', 'running']]], limit: 20 } }))
   const put = (doc: StoredDoc, data: Record<string, unknown>) =>
-    $.tool.call({ tool: 'ArtifactData', action: 'update', url: OFFICE_URL, collection: CODEX_ASKS, doc_id: String(doc.data.id), data, ...(doc.version !== undefined ? { if_version: doc.version } : {}) })
+    adCall($, { action: 'update', url: OFFICE_URL, collection: CODEX_ASKS, doc_id: String(doc.data.id), data, ...(doc.version !== undefined ? { if_version: doc.version } : {}) })
   for (const doc of found) {
     const id = String(doc.data.id)
     if (doc.data.status !== 'running') continue
@@ -1983,7 +2123,7 @@ async function serveCodexAsks($: EngineInterface) {
       data = { status: 'failed', error: String(error).slice(0, 500), doneAt: Date.now() }
     }
     try {
-      const cur = docsIn(await $.tool.call({ tool: 'ArtifactData', action: 'get', url: OFFICE_URL, collection: CODEX_ASKS, doc_id: id }))[0]
+      const cur = docsIn(await adCall($, { action: 'get', url: OFFICE_URL, collection: CODEX_ASKS, doc_id: id }))[0]
       if (cur?.data.cancel === true && data.status === 'failed') data = { status: 'cancelled', doneAt: Date.now() }
       if (cur) await put(cur, data)
     } catch (error) {
@@ -1996,8 +2136,8 @@ async function serveCodexAsks($: EngineInterface) {
 }
 // answered questions older than three days leave the page's list
 async function pruneCodexAsks($: EngineInterface) {
-  const old = docsIn(await $.tool.call({ tool: 'ArtifactData', action: 'query', url: OFFICE_URL, collection: CODEX_ASKS, query: { where: [['at', '<', Date.now() - CODEX_ASK_KEEP_MS]], limit: 50 } }))
-  for (const doc of old) await $.tool.call({ tool: 'ArtifactData', action: 'delete', url: OFFICE_URL, collection: CODEX_ASKS, doc_id: String(doc.data.id), ...(doc.version !== undefined ? { if_version: doc.version } : {}) })
+  const old = docsIn(await adCall($, { action: 'query', url: OFFICE_URL, collection: CODEX_ASKS, query: { where: [['at', '<', Date.now() - CODEX_ASK_KEEP_MS]], limit: 50 } }))
+  for (const doc of old) await adCall($, { action: 'delete', url: OFFICE_URL, collection: CODEX_ASKS, doc_id: String(doc.data.id), ...(doc.version !== undefined ? { if_version: doc.version } : {}) })
 }
 
 // Usage history for the usage analyst on the page: the account's 5-hour and weekly
@@ -2127,12 +2267,30 @@ async function bridgeTick($: EngineInterface) {
   if (busy) { lastTick.note = `上一輪還沒結束（${Math.round((Date.now() - lastTick.at) / 1000)} 秒），可能卡在權限視窗`; return }
   busy = true
   tickCount += 1
-  lastTick = { at: Date.now(), note: '載入 ArtifactData 工具' }
+  lastTick = { at: Date.now(), note: '載入資料庫工具' }
   try {
     if (!OFFICE_URL) { lastTick.note = '~/.claude/office/config.json 沒有 officeUrl'; return }
-    if (!(await ensureTool($))) { lastTick.note = 'ArtifactData 工具載不進來'; return }
-    if (tickCount % 2 === 1) await heartbeat($)
-    if (tickCount === 2 || tickCount % JIRA_EVERY === 0) { lastTick.note = '抓 Jira'; await syncJira($) }
+    if (!(await ensureTool($))) { lastTick.note = '資料庫工具載不進來（ArtifactData 或 claude-artifacts 都沒有）'; return }
+    if (tickCount % 2 === 1) {
+      lastTick.note = '看頁面上有沒有另一台橋接'
+      const wasStandingBy = standingBy
+      standingBy = await otherBridge($).catch(() => standingBy)
+      clearChecks = standingBy ? 0 : clearChecks + 1
+      if (standingBy) await putMeta($, 'bridgeClash', { at: Date.now(), host: bridgeHost, holder: standingBy.host })
+      else {
+        await heartbeat($)
+        // taking over: the page's banner goes now, not a minute later
+        if (wasStandingBy) await putMeta($, 'bridgeClash', { at: 0 })
+      }
+    }
+    if (standingBy) {
+      lastTick.note = `待命：這個頁面已經有另一台橋接在同步（${standingBy.host}，${Math.round((Date.now() - standingBy.seenAt) / 1000)} 秒前），它停超過 1 分鐘才接手。要兩台都用，一台一個頁面`
+      return
+    }
+    // a bridge just started (or reloaded) checks twice before it syncs: two started together both find the page
+    // empty the first time, and the second check, after each has written its heartbeat, tells which one stands by
+    if (clearChecks < 2) { lastTick.note = '剛啟動：再看一次頁面上有沒有另一台橋接，才開始同步'; return }
+    if (tickCount === 4 || tickCount % JIRA_EVERY === 0) { lastTick.note = '抓 Jira'; await syncJira($) }
     if (tickCount === 3 || tickCount % 2 === 0) await syncCodex($, tickCount === 3 || tickCount % CODEX_EVERY === 0)
     if (tickCount % (JIRA_EVERY * 30) === 0) await $.process.run(['find', imagesDir(), filesDir(), '-type', 'f', '-mtime', '+7', '-delete']).catch(() => {})
     if (tickCount % 2 === 0) { lastTick.note = '問 Codex'; await serveCodexAsks($) }
@@ -2141,7 +2299,7 @@ async function bridgeTick($: EngineInterface) {
     // a line appended between the read and the rename is lost; rare enough for a log
     if (tickCount % (JIRA_EVERY * 30) === 0) await $.process.run(['sh', '-c', 'f="$1"; [ -f "$f" ] || exit 0; awk -v c="$2" \'substr($0, 7, 24) >= c\' "$f" > "$f.tmp" && mv "$f.tmp" "$f"', 'sh', eventsPath(), new Date(Date.now() - 7 * 86_400_000).toISOString()], { timeoutMs: 10000 }).catch(() => {})
     lastTick.note = '讀資料庫'
-    const listResult = await $.tool.call({ tool: 'ArtifactData', action: 'list', url: OFFICE_URL, collection: COLLECTION, query: { limit: 200 } })
+    const listResult = await adCall($, { action: 'list', url: OFFICE_URL, collection: COLLECTION, query: { limit: 200 } })
     const listed = docsIn(listResult)
     if (listed.length === 0 && /deny|refused|error/i.test(textOf(listResult))) {
       lastTick.note = `list 被拒：${textOf(listResult).slice(0, 200)}`
@@ -2208,7 +2366,7 @@ async function bridgeTick($: EngineInterface) {
       if (desk.state === 'gone' || dead.has(id) || stale(desk)) {
         // a session 開除'd from the page also loses its terminal tab
         if ((doc?.data.instruction === '/exit' || desk.closeTab) && typeof desk.tty === 'string') await closeTerminal($, desk.tty, typeof desk.pid === 'number' ? desk.pid : null)
-        if (doc) await $.tool.call({ tool: 'ArtifactData', action: 'delete', url: OFFICE_URL, collection: COLLECTION, doc_id: id, ...(doc.version !== undefined ? { if_version: doc.version } : {}) })
+        if (doc) await adCall($, { action: 'delete', url: OFFICE_URL, collection: COLLECTION, doc_id: id, ...(doc.version !== undefined ? { if_version: doc.version } : {}) })
         await $.process.run(['rm', '-f', deskPath(id), inboxPath(id), boardFile(id)])
         delete boardsWritten[id]
         delete synced[id]
@@ -2236,8 +2394,8 @@ async function bridgeTick($: EngineInterface) {
       if (doc && synced[id] === body) continue
       delete data.id
       const wrote = doc
-        ? await $.tool.call({ tool: 'ArtifactData', action: 'update', url: OFFICE_URL, collection: COLLECTION, doc_id: id, data, ...(doc.version !== undefined ? { if_version: doc.version } : {}) })
-        : await $.tool.call({ tool: 'ArtifactData', action: 'set', url: OFFICE_URL, collection: COLLECTION, doc_id: id, data })
+        ? await adCall($, { action: 'update', url: OFFICE_URL, collection: COLLECTION, doc_id: id, data, ...(doc.version !== undefined ? { if_version: doc.version } : {}) })
+        : await adCall($, { action: 'set', url: OFFICE_URL, collection: COLLECTION, doc_id: id, data })
       if (wroteOk(wrote)) synced[id] = body
       else report($, `desk ${desk.title || desk.label} could not be synced: ${JSON.stringify(wrote).slice(0, 200)}`)
     }
@@ -2257,7 +2415,7 @@ async function bridgeTick($: EngineInterface) {
     for (const [id, doc] of docs) {
       if (!files.has(id)) {
         if (unreadable.has(id)) continue
-        await $.tool.call({ tool: 'ArtifactData', action: 'delete', url: OFFICE_URL, collection: COLLECTION, doc_id: id, ...(doc.version !== undefined ? { if_version: doc.version } : {}) })
+        await adCall($, { action: 'delete', url: OFFICE_URL, collection: COLLECTION, doc_id: id, ...(doc.version !== undefined ? { if_version: doc.version } : {}) })
         continue
       }
       const instruction = typeof doc.data.instruction === 'string' ? doc.data.instruction : ''
@@ -2329,7 +2487,7 @@ async function runChecks($: EngineInterface): Promise<Check[]> {
   }
   if (isBridge) {
     ok(true, '這個 session 是橋接')
-    ok(toolReady, 'ArtifactData 工具已載入', '橋接要用 --dangerously-skip-permissions 啟動，或在 default 模式允許 ArtifactData')
+    ok(toolReady, `資料庫工具已載入（${dbTools === 'new' ? 'claude-artifacts' : 'ArtifactData'}）`, '橋接要用 --dangerously-skip-permissions 啟動，或在 default 模式允許 ArtifactData')
   } else if (me) {
     const fresh = await $.fs.exists(deskPath(me.id))
     ok(fresh, `這個 session 的桌卡已寫出（${deskPath(me.id).replace(home, '~')}）`, '確認 ~/.claude/office/desks 存在且可寫入')
@@ -2925,7 +3083,7 @@ export const register: Register = on => {
         text: [
           `角色：${isBridge ? '橋接' : '工作視窗'}`,
           `最近一輪：${lastTick.at ? Math.round((Date.now() - lastTick.at) / 1000) + ' 秒前' : '無'} · ${lastTick.note}`,
-          `工具：${toolReady ? 'ArtifactData 已載入' : 'ArtifactData 未載入'}`,
+          `工具：${toolReady ? (dbTools === 'new' ? 'claude-artifacts 已載入' : 'ArtifactData 已載入') : '資料庫工具未載入'}`,
           ...(isBridge ? [`Jira：${jiraNote}`] : []),
         ].join('\n'),
       }

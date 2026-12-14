@@ -9,6 +9,30 @@ under **Unreleased**.
 
 ### Changed
 
+- Works on Claude Code versions without the ArtifactData tool (gone by
+  2.1.346, replaced by the claude-artifacts server's `db_get`, `db_list`,
+  `db_query` and `db_write`): the bridge uses whichever the session has,
+  through one adapter that hands back the old tool's shape, so the rest of the
+  mod is unchanged. A list is read in pages and checked against the count
+  each page reports, so an answer cut short fails the tick instead of making
+  the bridge delete desks it did not see; a document too large for a list is
+  read on its own. `install/test-db-adapter.mjs` checks it against answers
+  taken from 2.1.346.
+- One page, one bridge: a second bridge on the same page (the Mac and a
+  container, or two computers with the same `officeUrl`) used to delete the
+  other's desks every tick and open a requested session twice. Now a bridge
+  that finds another one's heartbeat on the page, under a minute old, stands
+  by instead of syncing, and the page shows a banner naming both computers;
+  it takes over once the other's heartbeat has not moved for a minute
+  (judged on its own clock, so computers whose clocks disagree still agree).
+  Of two started together, the first keeps going; a bridge checks twice
+  before its first sync, and keeps its start time across a mod reload. The
+  bridge keeps its id in `~/.claude/office/bridge-id` (a second bridge on the
+  same computer is told apart by its session); `CLAUDE_OFFICE_HOST` names
+  the computer on the banner (default: `hostname -s`).
+  `install/test-bridge-clash.mjs` checks it. Known gap: two bridges started
+  within the same second can still both sync one round before one stands
+  by (the desks it drops come back the next round).
 - Sessions no longer send you to a file on their computer unless you asked
   for one: you read replies on the page, often on a phone, and in the
   container edition your computer cannot see their files at all. What you
