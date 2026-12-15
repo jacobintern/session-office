@@ -293,6 +293,12 @@ under **Unreleased**.
   line) hands keychain items over the same way, and the container's own
   `security` command answers `security find-generic-password` from them, so
   skills that read a token from the keychain work unchanged.
+  On a Linux host, which has no keychain, the same `security` command (link
+  `install/container/security.py` on the host) keeps passwords and tokens in
+  `~/.config/session-office/secrets` with `security add-generic-password`;
+  the container reads them at every call, so a changed password applies with
+  no restart. A `crontab` there runs scheduled jobs in the container
+  (`office-cron`, read every minute), such as a daily site log-in.
   `/var/run/docker.sock` in `mounts` gives the
   sessions this computer's Docker for tests that run docker compose, and the
   example `Dockerfile` makes `/bin/sh` bash, as on a Mac. The container's user

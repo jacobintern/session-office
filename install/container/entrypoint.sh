@@ -44,6 +44,9 @@ fs.mkdirSync(require('path').dirname(file), { recursive: true })
 fs.writeFileSync(file, JSON.stringify(s, null, 2) + '\n')
 JS
 
+# scheduled jobs (~/.config/session-office/crontab on the host, read every minute)
+office-cron >>"$office/cron.log" 2>&1 &
+
 bridge="cd ${(q)first} && CLAUDE_OFFICE_BRIDGE=1 claude --dangerously-skip-permissions"
 tmux new-session -d -s office -n bridge "$bridge"
 echo "Session Office is up. Attach with: docker exec -it <container> tmux attach"
@@ -58,4 +61,5 @@ while sleep 60; do
     tmux has-session -t office 2>/dev/null || tmux new-session -d -s office -n bridge "$bridge"
   fi
   tmux list-windows -t office -F '#W' | grep -qx bridge || tmux new-window -d -t office -n bridge "$bridge"
+  pgrep -f /usr/local/bin/office-cron >/dev/null || { office-cron >>"$office/cron.log" 2>&1 & }
 done

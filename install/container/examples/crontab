@@ -1,0 +1,5 @@
+# Scheduled jobs run in the container (copy to ~/.config/session-office/crontab): five fields and a command, read every
+# minute, so a change applies with no restart. Fields: minute hour day-of-month month day-of-week (0 or 7 is Sunday),
+# each *, a number, a range a-b, a step */n, or a list. Commands run with bash in your home folder, in the host's time
+# zone; their output goes to ~/.claude/office/cron.log.
+# 30 8 * * 1-5  node ~/.config/my-tools/site-login.mjs

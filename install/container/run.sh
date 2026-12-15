@@ -20,6 +20,11 @@
 #               only in the macOS keychain (security find-generic-password -w …): it never lands in a file, though
 #               docker inspect shows it, as it shows every container variable; one variable per line, so a value
 #               cannot hold a line break (as in docker --env-file)
+#   secrets/    passwords and tokens the sessions read with `security find-generic-password`, on a Linux host (no
+#               keychain there): saved with `security add-generic-password -s <service> -a <account> -w` on this
+#               computer (link install/container/security.py as `security`), read at every call, so a change applies
+#               at once
+#   crontab     scheduled jobs run in the container (office-cron: five fields and a command), read every minute
 # Then: docker exec -it session-office tmux attach
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
@@ -82,8 +87,18 @@ if [ -f "$conf/mounts" ]; then
   done < "$conf/mounts"
 fi
 if [ -f "$conf/env" ]; then args+=(--env-file "$conf/env"); fi
+# this folder itself, read-only at the same path: the container's `security` reads secrets/ at every call and
+# office-cron reads crontab every minute, so a password or a job changed here applies with no restart
+args+=(-v "$(real "$conf"):$conf:ro" -e OFFICE_CONFIG_DIR="$conf")
+inside+=("$conf")
+if [ "$(uname -s)" != Darwin ] && ! command -v security >/dev/null; then
+  echo "secrets: to keep passwords and tokens for the sessions, link the same security command here:" >&2
+  echo "  mkdir -p ~/.local/bin && ln -s $here/security.py ~/.local/bin/security" >&2
+  echo "  then: security add-generic-password -s <service> -a <account> -w   (see docs/container-edition.md)" >&2
+fi
 if [ -f "$conf/keychain" ]; then
-  if command -v security >/dev/null; then
+  # the macOS keychain only: on a Linux host, items are kept in secrets/ (security add-generic-password there)
+  if [ "$(uname -s)" = Darwin ] && command -v security >/dev/null; then
     # "service<Tab>account" (either may hold spaces), or "service account" with the last word the account
     while IFS= read -r line || [ -n "$line" ]; do
       case $line in '' | \#*) continue ;; esac
@@ -102,7 +117,7 @@ if [ -f "$conf/keychain" ]; then
       fi
     done < "$conf/keychain"
   else
-    echo "keychain: no macOS keychain here (security), the list is left out" >&2
+    echo "keychain: no macOS keychain here, the list is left out: keep the items in $conf/secrets instead (security add-generic-password)" >&2
   fi
 fi
 if [ -x "$conf/env.sh" ]; then

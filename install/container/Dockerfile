@@ -12,10 +12,13 @@ RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}
 
 COPY entrypoint.sh /usr/local/bin/office-entrypoint
 COPY office-setup.sh /usr/local/bin/office-setup
-# answers `security find-generic-password` from the keychain items run.sh hands over (~/.config/session-office/keychain)
+# answers `security find-generic-password` from ~/.config/session-office/secrets (read at each call) and the keychain
+# items run.sh hands over on a Mac (~/.config/session-office/keychain)
 COPY security.py /usr/local/bin/security
+# scheduled jobs from ~/.config/session-office/crontab
+COPY office-cron.py /usr/local/bin/office-cron
 COPY tmux.conf /etc/tmux.conf
-RUN chmod +x /usr/local/bin/office-entrypoint /usr/local/bin/office-setup /usr/local/bin/security
+RUN chmod +x /usr/local/bin/office-entrypoint /usr/local/bin/office-setup /usr/local/bin/security /usr/local/bin/office-cron
 
 # the node image's own non-root user; its home is a volume (login, ~/.claude, desk cards)
 # HOME is the host user's own path (run.sh passes it), so paths in their rules, hooks and memory hold here too;
