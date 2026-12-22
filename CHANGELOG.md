@@ -7,8 +7,82 @@ under **Unreleased**.
 
 ## [Unreleased]
 
-### Changed
+### Security
 
+- An attachment id from the page that is not a plain id (`../x`) is skipped;
+  it became part of a file path, so it could write outside the office folder.
+- The page loads DOMPurify 3.5.2 (was 3.0.9, older than the 3.1.3 fixes for
+  sanitizer bypasses), and both scripts from the CDN carry an `integrity` hash.
+- A permission card on the page says when a command is cut short (past 600
+  characters) and shows a file's whole path, not only its name.
+- The watchdog and `check.sh` know the bridge by `CLAUDE_OFFICE_BRIDGE=1` in
+  its environment (or the pid in `bridge.json`), not by
+  `--dangerously-skip-permissions`: a session of your own started with that flag
+  was ended as a stuck bridge, and with no `bridge.json` yet it kept the watchdog
+  from opening one.
+- The README says that whoever can write to the page's data can run work on
+  your Mac.
+
+### Changed
+- Desks sit in two columns of pods at most, spread over the floor with an aisle between them, and further pods go downwards; a wide screen used to put three or more pods side by side.
+
+- The options under 要你決定 can be tapped: a tap writes "1. a" into the reply
+  box in place (tap again to take it out), 全照建議 picks every recommended
+  option, and the box shows what goes out, so you can still add a note after
+  it. Typed shortcuts are spelled out on send: "aba" is one letter per question
+  in order, "照建議" takes the recommended ones. What the desk gets, and what
+  goes on to members, is the same "1. a 2. b" as before.
+- A hand-over no longer looks like two leads: in the minute or two before the
+  old lead leaves, the new one was told to stand down and ask you which desk to
+  keep. A lead handed over to the other is now the same lead, as a continued
+  conversation is.
+- A desk that reports while earlier reports of its sit unread is told so, and
+  writes the new one whole, to stand in for them: where things stand now, without
+  the figures a later finding overturned or the same wait told again. A reply
+  that points back instead ("same as the last one", 同上一則) is sent back once
+  by the Stop hook to be written whole. The page shows that newest report in full
+  and folds the earlier unread ones into one line under it, each to open for its
+  own words; their to-do changes merge into the to-do
+  block (an item listed again keeps only its latest line), and opening the window
+  reads them all.
+- Unread reports are no longer dropped after five: the bridge keeps the older
+  ones you have not read (up to 30) on the page until you read them.
+- A lead's desk shows its members' permission dialogs too, with 允許 / 拒絕:
+  pressing there answers the member's own dialog, so you no longer open each
+  member's desk. A lead now tells you to press there. The README says how to
+  turn commands auto mode blocks into such dialogs (`ask` rules: auto mode asks
+  before its own check, tried with a force push it would block).
+
+- On a large window the lead and member context notices start at 300k tokens
+  instead of 80% / 60%: every call re-reads the whole conversation, so a desk at
+  600k cost twice as much a call as one at 300k. Smaller windows keep the
+  percentages.
+- A lead whose conversation passes 80% of its window (was 70%) hands over by
+  itself instead of asking the user to compact it or open a new lead: it brings
+  its handoff file up to date and calls the new `handover` tool. The bridge
+  opens a lead of the same name that carries on with the approved plan (the
+  page's new-lead window would have it plan again and wait for approval); once
+  in, it takes over the old lead's to-do file and marks the old lead's roster
+  taken over. The old lead leaves by itself once its turn is over and its inbox
+  is empty (a resume of it leaves again). Members keep reporting to the same
+  name, and while both desks are there the office's notices go to the newer. Before, the user opened
+  the new lead, told it to carry on and closed the old one by hand, and the old
+  lead's to-dos vanished from the page with its desk.
+
+- A lead hiring a member for work the dispatch names an issue key for (ABC-123)
+  must put that key in the member's name; the hire is turned down with an
+  example name otherwise. Work with no issue key names freely. On the page
+  「查證 3」 and 「實作 QA2」 did not say who worked on what.
+- A member adding the task its lead gave it moments earlier (within 2 minutes,
+  before touching any other task, with a title sharing a few characters)
+  updates the lead's task instead of adding a twin. One team's last 80 tasks
+  held 32 twins, each marked 「與 #N 重複」 by hand.
+- To-do files of desks gone for a week (no desk, no file touched in 7 days) are
+  removed by the bridge.
+- The English tutor's word of the day shows its pronunciation in KK phonetic
+  symbols, as Taiwanese dictionaries print them (`ˋ` before the stressed
+  syllable), beside the word and in the list of earlier words. Words picked
+  before this have none.
 - The bridge reads `config.json` again when it changes, so `install.sh --jira`
   (and, in the container, `office-setup`) applies without restarting the
   bridge.
@@ -116,6 +190,37 @@ under **Unreleased**.
   (`install/test-todo.mjs`).
 
 ### Fixed
+- A reply with no 要你決定 heading showed its last line as a decision when the line merely held a ? ("wait for the A? fix"): without the heading, a closing paragraph now counts only with a full-width ？ or a line that ends in ?.
+- Pictures attached to a reply no longer stay in the box after it is sent when the modal was closed or another desk opened while they uploaded (they were then sent again). The send now keeps the desk it started on, and the button reads 傳送中… meanwhile.
+- A step auto mode's classifier blocked left no trace on the page: the session got the block and the person saw nothing to act on. The turn's report now says which steps were blocked and how to let one through (press allow in that session's terminal, or say so in that desk in your own words), above its 待處理 and 要你決定. A mod cannot turn such a block into a prompt: the engine's own security plugin overrules it.
+- A desk could show as at work long after it answered: a mod reload just as it
+  took an instruction from the page dropped the delivery mark from its desk
+  file, and the bridge's merging update left the page's row at "sent". The
+  bridge now clears the mark there.
+
+- A conversation moved to the background keeps its desk: Claude Code's daemon
+  resumes it in a new session, which used to come up as a second desk while the
+  first stayed behind with no session, and the page's instructions to it were
+  lost. The daemon's spares no longer take the office role of the session that
+  started the daemon (a spare came up as a second lead and answered the members
+  too). Two live leads of one project are each told at every turn, and the newer
+  one stops acting on members until you keep one. A session the daemon runs
+  is ended with `claude stop`, not a signal the daemon answers by restarting
+  it, when it is dismissed or switches model (tests:
+  `install/test-continuation.mjs`).
+- `deploy-mod.sh` runs `claude plugin validate` first and deploys nothing when
+  the engine would refuse the mod: a mod that parses but breaks an engine rule
+  (a `$.env.get` with a computed name) was copied live, and every session kept
+  the old one without a word.
+
+- A member's own task about the same ticket is no longer merged into the task
+  its lead just gave it: the issue key alone made the two titles look alike, and
+  the member's title was lost.
+- `SHA-256`, `UTF-8`, `AES-256` and the like are no issue keys: a hire whose
+  dispatch named one was refused a name without it.
+- A hand-over whose tab opened but whose fresh lead never took over (claude
+  ended at start) is marked failed after 10 minutes, and the old lead is told to
+  carry on; before, it waited for a takeover that never came.
 
 - The English tutor no longer loses what you asked when a request fails: the
   question stays with the reason under it, paragraphs that did not come back say
@@ -160,6 +265,12 @@ under **Unreleased**.
 - The to-do check finds the list by its label at the start of a line, so a
   reply that only mentions the word 待處理 inside a sentence is not read
   as a list that miscounts.
+- A member back from a background wait (an MR watch, a test run) is no longer
+  reported quiet the moment it starts on the result: the wait counts as news
+  until it ends. A desk whose time went back no longer tells the lead twice
+  within a minute.
+- The to-do check pairs an item whose opening was reworded by an issue key the
+  two lines share, when that key names one item on each side.
 - Members follow a new lead. When a project's lead leaves and another session
   leads it under a different name, the members kept pointing at the old name:
   context and quiet warnings never reached the new lead, it could not dismiss
@@ -172,6 +283,8 @@ under **Unreleased**.
 
 ### Added
 
+- 允許 on the page is now 永遠允許 when the prompt offers "don't ask again" rules: they are saved with the allow, as the terminal's option would, and the desk lists them before you press. Only rules and folders are kept, never a change of mode; a prompt that offers none (an ask rule such as a merge, or auto mode's block) is still allowed once.
+- 重試 on a permission prompt left past the page's 10 minutes: the desk ends that round (the terminal prompt goes with it) and asks the session to run the step again, so a new prompt comes back to the page. Before, a missed prompt could only be answered in the terminal.
 - The English tutor has a word of the day: a word engineers in Taiwan often
   misuse, with meaning, an example and the usual mistake. Her name tag flags it
   until you open her that day. Past words stay in the page's `words` collection

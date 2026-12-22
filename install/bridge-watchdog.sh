@@ -49,14 +49,19 @@ login_ends_check() {
 }
 login_ends_check
 
-# A running bridge is a `claude --dangerously-skip-permissions` process.
+# A running bridge is a claude process started with CLAUDE_OFFICE_BRIDGE=1 (ps -E
+# shows the environment), or the one bridge.json names (a bridge opened with
+# /office bridge has no such variable). Not every `claude --dangerously-skip-permissions`:
+# a session of the user's own started that way was ended as a stuck bridge.
+# A test office's bridge (CLAUDE_OFFICE_DIR set to another folder) is not this one.
 # Match the claude process itself, not a shell whose command line merely quotes it.
-running=$(ps -axo pid=,command= | awk '$2 == "claude" && $3 == "--dangerously-skip-permissions" { print $1 }' | tr '\n' ' ')
+pid=$(/usr/bin/plutil -extract pid raw -o - "$office/bridge.json" 2>/dev/null)
+running=$( { ps -axE -o pid=,command= | awk -v dir="$office" '$2 == "claude" && / CLAUDE_OFFICE_BRIDGE=1( |$)/ && (!/ CLAUDE_OFFICE_DIR=/ || index($0, " CLAUDE_OFFICE_DIR=" dir " ") || $NF == "CLAUDE_OFFICE_DIR=" dir) { print $1 }'
+  [ -n "$pid" ] && ps -o pid=,comm= -p "$pid" 2>/dev/null | awk '$2 ~ /(^|\/)claude$/ { print $1 }'; } | sort -u | tr '\n' ' ')
 if [ -n "$running" ]; then
   # The bridge writes bridge.json every tick (~10 s). A process older than
   # STUCK_SECS whose last tick is older than that is waiting on something
   # (a permission or trust dialog, a hung tool): end it and open a fresh one.
-  pid=$(/usr/bin/plutil -extract pid raw -o - "$office/bridge.json" 2>/dev/null)
   at=$(/usr/bin/plutil -extract at raw -o - "$office/bridge.json" 2>/dev/null)
   now=$(date +%s)
   age=$(( now - ${at:-0} / 1000 ))

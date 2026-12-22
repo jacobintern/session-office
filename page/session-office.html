@@ -1,8 +1,8 @@
 <title>Session Office</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&family=Noto+Sans+TC:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.0.9/purify.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js" integrity="sha512-xeUh+KxNyTufZOje++oQHstlMQ8/rpyzPuM+gjMFYK3z5ILJGE7l2NvYL+XfliKURMpBIKKp1XoPN/qswlSMFA==" crossorigin="anonymous"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.5.2/purify.min.js" integrity="sha512-Ox8gQkEexuV60jcMycUagqMSuE+FDd0q2wwmovMYZNjWF3MmftpvKmdw++mtptUELiIUlQJMJ5G8P0RQ9Ju0Zg==" crossorigin="anonymous"></script>
 <style>
   /* Layout: a pixel office drawn on canvas on top, the roster as plain cards beneath it; one column at phone width. */
   :root {
@@ -52,7 +52,7 @@
     padding-left: max(16px, env(safe-area-inset-left, 0px));
     padding-right: max(16px, env(safe-area-inset-right, 0px));
     padding-block: 20px 48px;
-    display: grid; grid-template-columns: 260px minmax(0, 1fr) minmax(280px, 380px); grid-template-areas: "head head head" "side main feed"; gap: 16px 24px; align-items: start;
+    display: grid; grid-template-columns: 320px minmax(0, 1fr) minmax(280px, 380px); grid-template-areas: "head head head" "side main feed"; gap: 16px 24px; align-items: start;
     /* three columns: the grid is the viewport, each column scrolls on its own, the page never does */
     box-sizing: border-box; height: 100vh; grid-template-rows: auto minmax(0, 1fr);
   }
@@ -62,7 +62,7 @@
   .main { grid-area: main; display: flex; flex-direction: column; gap: 20px; min-width: 0; align-self: stretch; min-height: 0; overflow-y: auto; }
   .feed { grid-area: feed; display: flex; flex-direction: column; gap: 14px; min-width: 0; align-self: stretch; min-height: 0; overflow-y: auto; }
   /* two columns or one: the page scrolls as usual; the roster sticks beside it */
-  @media (max-width: 1480px) { .wrap { grid-template-columns: 260px minmax(0, 1fr); grid-template-areas: "head head" "side main" "side feed"; height: auto; grid-template-rows: none; } .side { align-self: start; position: sticky; top: 16px; max-height: calc(100vh - 32px); } .main, .feed { align-self: start; overflow: visible; } }
+  @media (max-width: 1480px) { .wrap { grid-template-columns: 320px minmax(0, 1fr); grid-template-areas: "head head" "side main" "side feed"; height: auto; grid-template-rows: none; } .side { align-self: start; position: sticky; top: 16px; max-height: calc(100vh - 32px); } .main, .feed { align-self: start; overflow: visible; } }
   @media (max-width: 860px) { .wrap { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "main" "feed" "side"; } .side { position: static; max-height: none; } }
   .feed > h2 { font-size: .9rem; font-weight: 600; margin: 0; color: var(--muted); display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
   .feed > h2 .meta { margin-left: auto; }
@@ -159,9 +159,13 @@
   .proj .ask-q.at-desk { color: var(--muted); }
   .sh { font-size: .8rem; font-weight: 700; letter-spacing: .06em; color: var(--muted); margin: 2px 0 6px; }
   .unread .sh { color: var(--wait); }
-  .unread details { border-left: 3px solid var(--wait); padding: 2px 0 4px 10px; margin-bottom: 10px; }
-  .unread summary { font-size: .8rem; color: var(--wait); font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
-  .unread details .report { margin-top: 6px; }
+  .unread details.older > summary { cursor: pointer; }
+  .unread details.older > .card { margin-top: 8px; }
+  .unread .card { border-left: 3px solid var(--wait); padding: 2px 0 4px 10px; margin-bottom: 10px; }
+  .unread details { margin-top: 6px; }
+  .unread details:first-child { margin-top: 0; }
+  .unread summary { font-size: .8rem; color: var(--wait); font-weight: 600; overflow-wrap: anywhere; cursor: pointer; }
+  .unread details .report { margin-top: 4px; }
   .proj .ph .wrapup { margin-left: auto; font: inherit; font-size: .72rem; padding: 0 8px; border: 1px solid var(--line); border-radius: 10px; background: none; color: var(--muted); cursor: pointer; }
   .proj .ph .wrapup.sure { border-color: var(--wait); color: var(--wait); font-weight: 600; }
   .roster h2 { font-size: .9rem; font-weight: 600; margin: 0 0 6px; color: var(--muted); }
@@ -264,6 +268,7 @@
   .tword { display: grid; gap: 4px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bubble); color: var(--bubble-fg); margin-bottom: 10px; }
   .tword .wh { font-size: 12px; opacity: .75; }
   .tword .ww { font-size: 18px; font-weight: 700; }
+  .tword .wk { font-size: 14px; font-weight: 400; opacity: .75; margin-left: 8px; }
   .tword details { font-size: 12px; opacity: .85; }
   .tword details li { margin: 2px 0; }
   .tpair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; min-width: 0; }
@@ -304,6 +309,16 @@
   .decide { font-size: .95rem; line-height: 1.6; background: var(--bubble); color: var(--bubble-fg); border: 2px solid var(--wait); border-radius: 6px; padding: 10px 16px 12px; overflow-wrap: anywhere; display: grid; gap: 4px; }
   .decide .dh { font-size: .8rem; font-weight: 700; letter-spacing: .06em; color: var(--wait); }
   .decide .report { background: none; padding: 0; border-radius: 0; }
+  /* the options of a question are tapped to answer it: the reply box is written for you ("1. a 2. b") */
+  .decide .dhr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+  .decide .dhr .dh { flex: 1 1 auto; }
+  .decide .pick-left { font-size: .8rem; color: var(--wait); }
+  .decide .pick-left[hidden], #m-decide-rec[hidden] { display: none; }
+  #m-decide-rec { font-size: .85rem; padding: 4px 12px; border-color: var(--wait); color: var(--wait); }
+  .decide li.opt { cursor: pointer; border: 1px solid color-mix(in srgb, var(--wait) 30%, transparent); border-radius: 6px; padding: 2px 6px; margin: 2px 0 2px -6px; }
+  .decide li.opt:hover { border-color: var(--wait); }
+  .decide li.opt:focus-visible { outline: 2px solid var(--wait); outline-offset: 1px; }
+  .decide li.opt.on { border-color: var(--wait); background: color-mix(in srgb, var(--wait) 18%, transparent); font-weight: 600; }
   .todo { font-size: .9rem; line-height: 1.6; background: var(--bubble); color: var(--bubble-fg); border: 1px dashed var(--bubble-muted); border-radius: 6px; padding: 8px 16px 10px; overflow-wrap: anywhere; display: grid; gap: 2px; }
   .todo .dh { font-size: .8rem; font-weight: 700; letter-spacing: .06em; color: var(--bubble-muted); }
   .todo .report { background: none; padding: 0; border-radius: 0; }
@@ -327,6 +342,12 @@
   .model-pick:disabled { cursor: default; opacity: .6; }
   .perm { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .perm-note { font-size: .82rem; color: var(--muted); }
+  .teamperm { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--accent); border-radius: 8px; padding: 10px 12px; }
+  .teamperm .tp-h { font-weight: 600; }
+  .teamperm .tp-item { display: flex; flex-direction: column; gap: 6px; }
+  .teamperm .tp-item + .tp-item { border-top: 1px solid var(--line); padding-top: 10px; }
+  .teamperm .report { max-height: 14em; overflow: auto; }
+  .teamperm[hidden] { display: none; }
   .blocked { font-size: .9rem; font-weight: 600; color: var(--wait); border: 1px solid var(--wait); border-radius: 6px; padding: 8px 12px; }
   .reply { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; padding: 12px 18px; border-top: 1px solid var(--line); }
   .reply textarea { flex: 1; min-width: 0; font: inherit; font-size: .92rem; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); resize: vertical; min-height: 2.6em; }
@@ -446,13 +467,14 @@
         <div class="branch" id="m-branch"></div>
         <div class="project" id="m-project"><span id="m-project-name"></span><input class="project-edit" id="m-project-edit" maxlength="60" hidden><button type="button" class="copyname" id="m-project-rename" hidden>✎</button><span class="mates" id="m-mates"></span></div>
         <div class="line" id="m-task"></div>
-        <div class="unread" id="m-unread" hidden></div>
         <div class="sh" id="m-report-h" hidden></div>
         <div class="report" id="m-report"></div>
         <div class="todo" id="m-todo" hidden><div class="dh">待處理</div><div class="report" id="m-todo-body"></div><div class="todo-all" id="m-todo-all"></div></div>
-        <div class="decide" id="m-decide" hidden><div class="dh">要你決定</div><div class="report" id="m-decide-body"></div></div>
+        <div class="decide" id="m-decide" hidden><div class="dhr"><div class="dh">要你決定</div><span class="pick-left" id="m-decide-left" hidden></span><button type="button" class="ghost" id="m-decide-rec" hidden>全照建議</button></div><div class="report" id="m-decide-body"></div></div>
         <div class="blocked" id="m-blocked" hidden></div>
         <div class="perm" id="m-perm" hidden><button type="button" id="m-perm-allow">允許</button><button type="button" class="ghost" id="m-perm-deny">拒絕</button><span class="perm-note" id="m-perm-note"></span></div>
+        <div class="unread" id="m-unread" hidden></div>
+        <div class="teamperm" id="m-teamperm" hidden></div>
         <div class="lowuse" id="m-lowuse" hidden><span id="m-lowuse-text"></span><button type="button" class="ghost" id="m-handoff"></button></div>
         <div class="lowuse" id="m-codex-row" hidden><span id="m-codex-text"></span><button type="button" id="m-codex"></button></div>
         <div class="ask" id="m-ask" hidden></div>
@@ -598,9 +620,9 @@
       online: '在線', waitingN: '待匯報', spawnBtn: '＋ 新開 session', langBtn: 'EN', langTitle: 'Switch to English',
       help: '每個 session 由 <code>office</code> mod 自動把桌卡寫到本機，再由一個橋接視窗同步進來，所以要有橋接視窗開著才會更新。桌牌預設是那個 session 的第一句任務，在視窗裡打 <code>/office name 名字</code> 可以改。桌卡超過 2 分鐘沒更新會標成離線，30 分鐘後從辦公室移除。角色圖來自 <a href="https://pipoya.itch.io/pipoya-free-rpg-character-sprites-32x32">Pipoya</a>。',
       canvasAria: '辦公室平面圖，每張桌子是一個 session', more: '點開看全文、回覆', connecting: '正在連線資料庫…', close: '關閉',
-      decide: '要你決定', decideOlder: '要你決定（{ago}問的，還沒回）', decideLeft: '要你決定（還沒回的題目）', decideN: '要你決定（{n} 件）',
-      replyPh: '回覆或下一步…（Enter 送出，Shift+Enter 換行，截圖可直接貼上）', taskPh: '給它一個任務…（Enter 送出，Shift+Enter 換行，截圖可直接貼上）', send: '送出',
-      ack: '收到，回座位', unreadOlder: '{ago}', unreadHead: '回報（{n} 則你還沒看過，舊的在上）', reportHead: '過程（最新回報）', unreadHint: '{n} 則回報你還沒看過，打開會一起列出', later: '稍後處理', laterTag: '稍後', laterHint: '你標了稍後處理：它回座位等你，題目留在專案總覽；它有新回報時會再來排隊', compact: '壓縮對話（/compact）', clear: '清空對話（/clear）', fire: '開除（結束 session）', fireYes: '確定開除', cancel: '取消', pause: '暫停', pausing: '暫停中…', switchGroup: '換模型中', switchTag: '換模型中', modelBusy: '它正在工作，等閒置再換模型', modelConfirm: '換成 {m}？會重啟這個 session 接回對話', confirm: '確定', pauseHint: '停掉它正在跑的這一輪，之後可以直接在這裡給新的指示', pauseQueued: '它還沒開始跑：按了會取消這則指令，或在它一開始就停掉',
+      decide: '要你決定', decideRec: '全照建議', decidePickLeft: '第 {n} 題還沒選', decideOlder: '要你決定（{ago}問的，還沒回）', decideLeft: '要你決定（還沒回的題目）', decideN: '要你決定（{n} 件）',
+      replyPh: '回覆或下一步…（Enter 送出，Shift+Enter 換行，截圖可直接貼上）', taskPh: '給它一個任務…（Enter 送出，Shift+Enter 換行，截圖可直接貼上）', send: '送出', sending: '傳送中…',
+      ack: '收到，回座位', unreadOlder: '{at}（{ago}）', unreadHead: '較早的回報 {n} 則（上面那則已經整合，要看原文再點開）', reportHead: '過程（最新回報）', unreadHint: '{n} 則回報你還沒看過', later: '稍後處理', laterTag: '稍後', laterHint: '你標了稍後處理：它回座位等你，題目留在專案總覽；它有新回報時會再來排隊', compact: '壓縮對話（/compact）', clear: '清空對話（/clear）', fire: '開除（結束 session）', fireYes: '確定開除', cancel: '取消', pause: '暫停', pausing: '暫停中…', switchGroup: '換模型中', switchTag: '換模型中', modelBusy: '它正在工作，等閒置再換模型', modelConfirm: '換成 {m}？會重啟這個 session 接回對話', confirm: '確定', pauseHint: '停掉它正在跑的這一輪，之後可以直接在這裡給新的指示', pauseQueued: '它還沒開始跑：按了會取消這則指令，或在它一開始就停掉',
       spawnTitle: '新開 session', cwd: '目錄', deskName: '桌牌（可空，空的話用第一句任務）', spawnProject: '專案／話題（可空；同話題的 session 共用公佈欄）', firstTask: '第一個任務（可空）', modeSolo: '單人', modeTeam: '專案（開組長）', teamName: '專案名稱（必填）', teamGoal: '目標與限制（必填）：組長會先跟你討論計畫，你核准後才找人', teamCap: '成員上限（不含組長）', openTeam: '開專案', teamLine: '橋接會開一個 session 當組長，桌牌是「專案名稱 組長」。它先拆工作、寫任務、跟你討論計畫；你核准後，它才在上限內找成員，每人各一個分頁。', enterHint: 'Enter 送出，Shift+Enter 換行',
       spawnLine: '橋接視窗會在 iTerm 開一個新分頁，在那個目錄跑 <code>claude</code>，幾秒後新同事就會進辦公室坐下。', open: '開',
       jiraTitle: 'Jira 我的票', notSynced: '還沒同步', jiraWait: '等橋接視窗抓 Jira（每 2 分鐘一次，需要在 <code>~/.claude/office/config.json</code> 設定 <code>jira</code>）。',
@@ -627,7 +649,7 @@
       jiraMeta: '{n} 張 · {ago}', jiraStale: '超過 10 分鐘沒更新，看一下橋接視窗（/office status）。', jiraEmpty: '沒有指派給你的未完成票。',
       code: '（程式碼）',
       askOpts: '它在等你回答：點選項，或直接在下面打字回答（terminal 也能答，先答的算數）。', askOld: '它在 terminal 問你問題（舊版 mod 看不到題目），請切過去作答。',
-      permLate: '等超過 10 分鐘，網頁的允許／拒絕已經失效：請切到它的 terminal 分頁按。', permLateBtn: '到 terminal 按', permFailed: '沒送出去（{e}）：再按一次，或到它的 terminal 分頁按。', dialogWait: '{cmd} 在它的 terminal 開了一個對話框，網頁回答不了：請切到它的分頁回答。回答之前，頁面送的指令會排隊。', permWait: '這個 session 在等你確認權限：在下面按允許或拒絕，或到它的 terminal 分頁回答。確認之前，頁面送的回覆會排隊。', permAllow: '允許', permDeny: '拒絕', permSent: '已送出，等它繼續…',
+      permLate: '等超過 10 分鐘，網頁的允許／拒絕已經失效：按「重試」讓它中斷這一輪、重跑這一步（核准提示會重新出現），或到它的 terminal 分頁按。', permLateBtn: '到 terminal 按', permRetry: '重試', permRetrying: '重試中…', permAlways: '永遠允許', permFailed: '沒送出去（{e}）：再按一次，或到它的 terminal 分頁按。', dialogWait: '{cmd} 在它的 terminal 開了一個對話框，網頁回答不了：請切到它的分頁回答。回答之前，頁面送的指令會排隊。', permWait: '這個 session 在等你確認權限：在下面按允許或拒絕，或到它的 terminal 分頁回答。確認之前，頁面送的回覆會排隊。', permAllow: '允許', permDeny: '拒絕', permSent: '已送出，等它繼續…', teamPermH: '成員等你允許（{n}）', teamPermNote: '在這裡按等於你在「{name}」那桌本人按：回答的是它自己的權限對話框。',
       ctx: 'context 剩 {p}%', ctxUsed: '（已用 {used} / {win}）', cost: '花費 ${c}', seat: '座位 {n}', task: '任務：{t}', noTask: '還沒有任務',
       sent: '已送出「{text}」，等 session 接手（{ago}）', sentRetried: '「{text}」第一次沒進到對話，已重送（{ago}）', sentLost: '「{text}」沒送到：{why}。請再傳一次，或到它的 terminal 輸入。', lostHint: '上一則指令沒送到，點開看原因', lostTag: '沒送到', reportedAgo: '匯報 {ago}', updatedAgo: '最後更新 {ago}',
       histN: '之前的回覆（{n}）', noContent: '（沒有內容）', question: '問題', multi: '（可複選）', sendAnswer: '送出答案', image: '附圖 {n}', remove: '移除', seeImage: '請看附圖。', seeFile: '請看附件。', phoneReset: '・{at} 重置', pastedText: '貼上的文字 #{n}', pastedLen: '{n} 字', fileTooBig: '「{name}」超過 10MB，沒有附上', fileFailed: '「{name}」讀不到，沒有附上',
@@ -647,9 +669,9 @@
       online: 'Online', waitingN: 'Reporting', spawnBtn: '+ New session', langBtn: '中', langTitle: '切換成中文',
       help: 'Each session’s <code>office</code> mod writes its desk card to this machine, and one bridge session syncs the cards in, so the office only updates while the bridge is running. A desk is named after the session’s first task; type <code>/office name &lt;name&gt;</code> in it to rename. A card not updated for 2 minutes shows as offline, and leaves the office after 30. Characters by <a href="https://pipoya.itch.io/pipoya-free-rpg-character-sprites-32x32">Pipoya</a>.',
       canvasAria: 'Office floor plan, one desk per session', more: 'Open for the full report and reply', connecting: 'Connecting to the database…', close: 'Close',
-      decide: 'Decisions for you', decideOlder: 'Decisions for you (asked {ago}, not answered yet)', decideLeft: 'Decisions for you (the ones not answered yet)', decideN: 'Decisions for you ({n})',
-      replyPh: 'Reply or next step… (Enter to send, Shift+Enter for a new line, paste screenshots)', taskPh: 'Give it a task… (Enter to send, Shift+Enter for a new line, paste screenshots)', send: 'Send',
-      ack: 'Got it, back to desk', unreadOlder: '{ago}', unreadHead: 'Reports ({n} you have not seen, oldest first)', reportHead: 'Progress (latest report)', unreadHint: '{n} reports you have not seen yet; opening it lists them all', later: 'Later', laterTag: 'later', laterHint: 'You marked it for later: it waits at its seat and its questions stay in the overview; it queues again when it reports something new', compact: 'Compact (/compact)', clear: 'Clear (/clear)', fire: 'Let go (end session)', fireYes: 'Yes, end it', cancel: 'Cancel', pause: 'Pause', pausing: 'Pausing…', switchGroup: 'Switching model', switchTag: 'switching model', modelBusy: 'It is working; switch the model once it is idle', modelConfirm: 'Switch to {m}? The session restarts and resumes this conversation', confirm: 'Confirm', pauseHint: 'Stops the round it is running; you can give it a new instruction here right after', pauseQueued: 'It has not started yet: this cancels the instruction, or ends the round as it starts',
+      decide: 'Decisions for you', decideRec: 'Take all recommended', decidePickLeft: 'Not picked yet: {n}', decideOlder: 'Decisions for you (asked {ago}, not answered yet)', decideLeft: 'Decisions for you (the ones not answered yet)', decideN: 'Decisions for you ({n})',
+      replyPh: 'Reply or next step… (Enter to send, Shift+Enter for a new line, paste screenshots)', taskPh: 'Give it a task… (Enter to send, Shift+Enter for a new line, paste screenshots)', send: 'Send', sending: 'Sending…',
+      ack: 'Got it, back to desk', unreadOlder: '{at} ({ago})', unreadHead: 'Earlier reports: {n} (the one above covers them; open for their own words)', reportHead: 'Progress (latest report)', unreadHint: '{n} reports you have not seen yet', later: 'Later', laterTag: 'later', laterHint: 'You marked it for later: it waits at its seat and its questions stay in the overview; it queues again when it reports something new', compact: 'Compact (/compact)', clear: 'Clear (/clear)', fire: 'Let go (end session)', fireYes: 'Yes, end it', cancel: 'Cancel', pause: 'Pause', pausing: 'Pausing…', switchGroup: 'Switching model', switchTag: 'switching model', modelBusy: 'It is working; switch the model once it is idle', modelConfirm: 'Switch to {m}? The session restarts and resumes this conversation', confirm: 'Confirm', pauseHint: 'Stops the round it is running; you can give it a new instruction here right after', pauseQueued: 'It has not started yet: this cancels the instruction, or ends the round as it starts',
       spawnTitle: 'New session', cwd: 'Folder', deskName: 'Desk name (optional; defaults to the first task)', spawnProject: 'Project / topic (optional; sessions of one topic share a board)', firstTask: 'First task (optional)', modeSolo: 'On its own', modeTeam: 'Project (opens a lead)', teamName: 'Project name (required)', teamGoal: 'Goal and limits (required): the lead plans with you first and hires only after you approve', teamCap: 'Member limit (lead not counted)', openTeam: 'Open project', teamLine: 'The bridge opens a session as the lead, named “project lead”. It breaks the work into tasks and goes over the plan with you; once you approve, it hires members within the limit, each in its own tab.', enterHint: 'Enter to send, Shift+Enter for a new line',
       spawnLine: 'The bridge opens a new iTerm tab running <code>claude</code> in that folder; the new coworker takes a desk a few seconds later.', open: 'Open',
       jiraTitle: 'My Jira tickets', notSynced: 'Not synced yet', jiraWait: 'Waiting for the bridge to fetch Jira (every 2 minutes; needs <code>jira</code> in <code>~/.claude/office/config.json</code>).',
@@ -676,7 +698,7 @@
       jiraMeta: '{n} · {ago}', jiraStale: 'Not updated for over 10 minutes; check the bridge (/office status).', jiraEmpty: 'No open tickets assigned to you.',
       code: '(code)',
       askOpts: 'It is waiting for your answer: pick an option, or type an answer below (the terminal works too; the first answer counts).', askOld: 'It is asking you something in the terminal (an older mod; the question is not shown here). Switch over to answer.',
-      permLate: 'It waited over 10 minutes, so 允許／拒絕 here no longer reach it: switch to its terminal tab.', permLateBtn: 'Answer in the terminal', permFailed: 'Not sent ({e}): press again, or answer in its terminal tab.', dialogWait: '{cmd} opened a dialog in its terminal that the page cannot answer: switch to its tab. Page instructions queue until it is answered.', permWait: 'This session is waiting for your permission: allow or deny below, or answer in its terminal tab. Replies from the page wait until then.', permAllow: 'Allow', permDeny: 'Deny', permSent: 'Sent; waiting for it to go on…',
+      permLate: 'It waited over 10 minutes, so 允許／拒絕 here no longer reach it: press Retry to end this round and run the step again (the prompt comes back here), or answer in its terminal tab.', permLateBtn: 'Answer in the terminal', permRetry: 'Retry', permRetrying: 'Retrying…', permAlways: 'Always allow', permFailed: 'Not sent ({e}): press again, or answer in its terminal tab.', dialogWait: '{cmd} opened a dialog in its terminal that the page cannot answer: switch to its tab. Page instructions queue until it is answered.', permWait: 'This session is waiting for your permission: allow or deny below, or answer in its terminal tab. Replies from the page wait until then.', permAllow: 'Allow', permDeny: 'Deny', permSent: 'Sent; waiting for it to go on…', teamPermH: 'Members waiting for your allow ({n})', teamPermNote: 'Pressing here is you pressing at "{name}" in person: it answers that session\'s own permission dialog.',
       ctx: 'context {p}% left', ctxUsed: ' ({used} / {win} used)', cost: 'cost ${c}', seat: 'desk {n}', task: 'Task: {t}', noTask: 'No task yet',
       sent: 'Sent “{text}”, waiting for the session to pick it up ({ago})', sentRetried: '“{text}” did not reach the conversation; sent again ({ago})', sentLost: '“{text}” was not delivered: {why}. Send it again, or type it in its terminal.', lostHint: 'The last instruction was not delivered; open it to see why', lostTag: 'Not delivered', reportedAgo: 'reported {ago}', updatedAgo: 'updated {ago}',
       histN: 'Earlier replies ({n})', noContent: '(empty)', question: 'Question', multi: ' (pick any)', sendAnswer: 'Send answer', image: 'Image {n}', remove: 'Remove', seeImage: 'See the attached image.', seeFile: 'See the attached file.', phoneReset: ' · resets {at}', pastedText: 'Pasted text #{n}', pastedLen: '{n} chars', fileTooBig: '“{name}” is over 10MB and was not attached', fileFailed: '“{name}” could not be read and was not attached',
@@ -757,6 +779,16 @@
   // a phone permission answer that did not reach the database, shown under its buttons until the next try
   const permErr = new Map();
   const permLate = d => !!d.perm?.at && now() - d.perm.at > PERM_PAGE_MS;
+  // 重試 on a prompt past the page's window: the desk ends that round and asks the step again (/office retry)
+  const retryAt = {};
+  // 允許 also saves the prompt's "don't ask again" rules when it offers some (office-hook.sh): the button says so
+  const allowLabel = d => tt(d.perm?.always ? 'permAlways' : 'permAllow');
+  const retrying = d => retryAt[d.id] === d.perm?.at;
+  async function retryPerm(d) {
+    if (!d?.perm || retrying(d)) return;
+    retryAt[d.id] = d.perm.at; rosterDirty = true;
+    if (!(await instruct(d.id, '/office retry'))) { delete retryAt[d.id]; rosterDirty = true; }
+  }
   const isWaiting = d => d.state === 'reporting' && !(d.ackAt && d.ackAt >= (d.reportedAt || 0));
   // 稍後處理: you sent a desk with open questions back to its seat; it queues again once it reports something new
   // reports to you that you have not seen: a report counts as read once its desk window showed it to you
@@ -802,12 +834,15 @@
   // height evenly. Characters walk between pods along the gaps and the corridor
   // between the first two rows (see syncActors).
   const POD_W = 9.6, POD_H = 5.0, POD_GAP_X = 1.6, POD_GAP_Y = (MIN_ROWS - WALL_H - 2 * POD_H) / 3;
-  const podCols = () => Math.max(1, Math.floor((COLS - OFFICE.w - 1.2 + POD_GAP_X) / (POD_W + POD_GAP_X)));
+  // two columns of pods at most, spread over the floor with an aisle between them, then rows downwards (12-22: the
+  // person wanted the desks in two columns, not filling the width)
+  const podCols = () => Math.max(1, Math.min(2, Math.floor((COLS - OFFICE.w - 1.2 + POD_GAP_X) / (POD_W + POD_GAP_X))));
   function benchGeometry(r) {
     const row = (xStart, xEnd, y, seats, side) => ({ r, xStart, xEnd, y, side, spacing: (xEnd - xStart) / seats, seats: Array.from({ length: seats }, (_, k) => xStart + (xEnd - xStart) / seats * (k + 0.5)) });
     const T = TILE, n = podCols(), pod = Math.floor(r / 2), col = pod % n, prow = Math.floor(pod / n);
-    const span = n * POD_W + (n - 1) * POD_GAP_X, left = OFFICE.w + (COLS - OFFICE.w - span) / 2;
-    const xStart = (left + col * (POD_W + POD_GAP_X)) * T, xEnd = xStart + POD_W * T;
+    // the floor right of your office split evenly: the same space left of, between and right of the columns
+    const gap = Math.max(POD_GAP_X, (COLS - OFFICE.w - n * POD_W) / (n + 1));
+    const xStart = (OFFICE.w + gap + col * (POD_W + gap)) * T, xEnd = xStart + POD_W * T;
     const top = (WALL_H + POD_GAP_Y + 2.75 + prow * (POD_H + POD_GAP_Y)) * T, bottom = top + 1.1 * T;
     return row(xStart, xEnd, r % 2 === 0 ? top : bottom, 3, r % 2 === 0 ? 'above' : 'below');
   }
@@ -1973,9 +2008,9 @@
       const btns = document.createElement('div'); btns.className = 'btns';
       const permOpen = d.blocked === 'permission' && d.perm, sent = permOpen && d.permFor === d.perm.at, late = permOpen && !sent && permLate(d);
       if (permOpen) {
-        const allow = document.createElement('button'); allow.type = 'button'; allow.className = 'ok'; allow.textContent = sent ? tt('permSent') : late ? tt('permLateBtn') : tt('permAllow'); allow.disabled = sent || late || !canWrite;
+        const allow = document.createElement('button'); allow.type = 'button'; allow.className = 'ok'; allow.textContent = sent ? tt('permSent') : late ? tt(retrying(d) ? 'permRetrying' : 'permRetry') : allowLabel(d); allow.disabled = sent || (late && retrying(d)) || !canWrite;
         const deny = document.createElement('button'); deny.type = 'button'; deny.className = 'ghost'; deny.textContent = tt('permDeny'); deny.disabled = sent || late || !canWrite;
-        allow.addEventListener('click', () => answerPerm(d, 'allow')); deny.addEventListener('click', () => answerPerm(d, 'deny'));
+        allow.addEventListener('click', () => late ? retryPerm(d) : answerPerm(d, 'allow')); deny.addEventListener('click', () => answerPerm(d, 'deny'));
         btns.append(allow, deny);
         const err = permErr.get(d.id);
         if (err && err.at === d.perm.at && !sent) { const n = document.createElement('div'); n.className = 'permerr'; n.textContent = tt('permFailed', { e: err.msg }); btns.append(n); }
@@ -2002,6 +2037,34 @@
       if (act) { const a = document.createElement('span'); a.className = 'act'; a.textContent = act; row.append(a); }
       return row;
     }
+  }
+  // a lead's desk also shows its members' permission dialogs, so the user answers them where they follow the project:
+  // the answer goes to that member's own dialog (its desk's permAnswer), never to the lead
+  function fillTeamPerm(d, lv) {
+    const el = document.getElementById('m-teamperm'), pr = projectOf(d);
+    const team = d.role === 'lead' && pr && lv === 'live' ? [...desks.values()].filter(x => x.id !== d.id && x.role === 'member' && x.blocked === 'permission' && x.perm && liveness(x) === 'live' && projectOf(x)?.name === pr.name) : [];
+    const key = JSON.stringify([LANG, canWrite, team.map(x => [x.id, x.title, x.perm.at, x.permFor, x.report, permLate(x), retrying(x), permErr.get(x.id)?.msg])]);
+    el.hidden = !team.length;
+    if (el.dataset.key === key) return;
+    el.dataset.key = key;
+    const h = document.createElement('div'); h.className = 'tp-h'; h.textContent = tt('teamPermH', { n: team.length });
+    el.replaceChildren(h, ...team.map(x => {
+      const item = document.createElement('div'); item.className = 'tp-item';
+      const name = x.title || x.label || x.id;
+      const who = document.createElement('div'); who.className = 'perm-note'; who.textContent = tt('teamPermNote', { name });
+      const body = document.createElement('div'); body.className = 'report'; renderReport(body, trMod(x.report || ''));
+      const sent = x.permFor === x.perm.at, late = !sent && permLate(x);
+      const row = document.createElement('div'); row.className = 'perm';
+      const allow = document.createElement('button'); allow.type = 'button'; allow.textContent = late ? tt(retrying(x) ? 'permRetrying' : 'permRetry') : allowLabel(x);
+      const deny = document.createElement('button'); deny.type = 'button'; deny.className = 'ghost'; deny.textContent = tt('permDeny');
+      for (const [b, a] of [[allow, 'allow'], [deny, 'deny']]) { b.disabled = sent || (late && (b === deny || retrying(x))) || !canWrite; b.addEventListener('click', async () => { allow.disabled = deny.disabled = true; if (late) await retryPerm(x); else await answerPerm(x, a); fillModal(); }); }
+      const note = document.createElement('span'); note.className = 'perm-note';
+      const err = permErr.get(x.id);
+      note.textContent = sent ? tt('permSent') : late ? tt('permLate') : err && err.at === x.perm.at ? tt('permFailed', { e: err.msg }) : '';
+      row.append(allow, deny, note);
+      item.append(who, body, row);
+      return item;
+    }));
   }
   async function answerPerm(d, answer) {
     if (!d?.perm || !db || !canWrite) return;
@@ -2200,7 +2263,8 @@
       // no heading (a session that has not seen the format yet): a closing
       // paragraph that asks something counts, with a lead-in line ending in "："
       const blocks = t.trim().split(/\n\s*\n/);
-      if (blocks.length < 2 || !/[？?]/.test(blocks[blocks.length - 1]) || /^\s*(```|\|)/.test(blocks[blocks.length - 1])) return { decide: '', rest: t };
+      // a question: a full-width ？, or a ? that ends a line ("PROJ-42 A? 修正實作" names a task, 12-21)
+      if (blocks.length < 2 || !/？|\?[」』"'）)*]*\s*$/m.test(blocks[blocks.length - 1]) || /^\s*(```|\|)/.test(blocks[blocks.length - 1])) return { decide: '', rest: t };
       const n = blocks.length > 2 && /[：:]\s*$/.test(blocks[blocks.length - 2]) ? 2 : 1;
       return { decide: blocks.slice(-n).join('\n\n').trim(), rest: blocks.slice(0, -n).join('\n\n').trim() };
     }
@@ -2249,11 +2313,12 @@
     permEl.hidden = !permOpen;
     if (permOpen) {
       const sent = d.permFor === d.perm.at;
-      document.getElementById('m-perm-allow').textContent = tt('permAllow'); document.getElementById('m-perm-deny').textContent = tt('permDeny');
       const late = !sent && permLate(d);
-      for (const b of permEl.querySelectorAll('button')) b.disabled = sent || late || !canWrite;
+      document.getElementById('m-perm-allow').textContent = late ? tt(retrying(d) ? 'permRetrying' : 'permRetry') : allowLabel(d); document.getElementById('m-perm-deny').textContent = tt('permDeny');
+      for (const b of permEl.querySelectorAll('button')) b.disabled = sent || (late && (b.id === 'm-perm-deny' || retrying(d))) || !canWrite;
       document.getElementById('m-perm-note').textContent = sent ? tt('permSent') : late ? tt('permLate') : '';
     }
+    fillTeamPerm(d, lv);
     const k = n => n >= 1000 ? Math.round(n / 1000) + 'k' : String(n);
     const ctxText = d.ctx && typeof d.ctx.percent === 'number' ? tt('ctx', { p: 100 - d.ctx.percent }) + (d.ctx.tokens != null ? tt('ctxUsed', { used: k(d.ctx.tokens), win: k(d.ctx.window) }) : '') : '';
     const costText = typeof d.cost === 'number' ? tt('cost', { c: d.cost.toFixed(2) }) : '';
@@ -2273,9 +2338,9 @@
     const asking = d.blocked === 'question' && Array.isArray(d.ask) && d.ask.length > 0;
     // this reply's changes first (the "其餘 N 條沒變" line says nothing on its own), then the whole list from the desk's file
     const held = todoDocs.get(d.id);
-    const changes = todo.split('\n').filter(l => !/(其餘|共)\s*\d+\s*條|\d+\s*more\b/i.test(l)).join('\n').trim();
-    document.getElementById('m-todo').hidden = !(todo || held?.length) || asking;
-    if (todo || held?.length) {
+    const changes = mergedTodo(d, todo).trim();
+    document.getElementById('m-todo').hidden = !(changes || todo || held?.length) || asking;
+    if (changes || todo || held?.length) {
       const body = document.getElementById('m-todo-body');
       const text = changes || (held ? (held.length ? '' : `_${tt('todoNone')}_`) : todo);
       body.hidden = !text; renderReport(body, text);
@@ -2285,6 +2350,7 @@
     document.getElementById('m-decide').hidden = !open.decide || asking;
     document.querySelector('#m-decide .dh').textContent = open.left ? tt('decideLeft') : open.older ? tt('decideOlder', { ago: ago(open.at) }) : tt('decide');
     if (open.decide) renderReport(document.getElementById('m-decide-body'), open.decide);
+    paintPicks(open.decide || '');
     document.getElementById('m-report').hidden = asking || (!!(decide || todo) && !rest);
     // with earlier reports or decisions on the page, the latest report gets its own heading
     const rh = document.getElementById('m-report-h');
@@ -2328,19 +2394,49 @@
     const key = d.id + ':' + older.map(h => h.at).join(',');
     if (el.dataset.key === key) return;
     el.dataset.key = key;
-    // numbered oldest first, each folds away; only the newest of them starts open
-    const head = document.createElement('div'); head.className = 'sh'; head.textContent = tt('unreadHead', { n: older.length });
-    el.replaceChildren(head, ...older.map((h, i) => {
-      const item = document.createElement('details'); item.open = i === older.length - 1;
-      if (item.open) seeAt(d, h.at);
-      item.addEventListener('toggle', () => { if (item.open) seeAt(d, h.at); });
-      const sum = document.createElement('summary');
-      sum.textContent = `#${i + 1}　${tt('unreadOlder', { ago: ago(h.at) })}` + (h.task ? '　·　' + tt('task', { t: h.task }) : '');
+    // one line each, oldest first, folded: the desk was told they were unread when it wrote its newest report, so that
+    // one stands in for them (2026-12-21: all of them open in a row still read as a pile, each retelling the last one's
+    // waits and keeping a figure a later one overturned). Their decisions are in the decide block (d.asked keeps the
+    // open ones), their to-do changes merged into the to-do block, so each part here is its body alone; opening the
+    // window reads them all
+    // under the newest report, as one folded line (2026-12-22: three task lines above the newest read as things to open)
+    const head = document.createElement('summary'); head.className = 'sh'; head.textContent = tt('unreadHead', { n: older.length });
+    const card = document.createElement('div'); card.className = 'card';
+    const seen = (seenHere[d.id] ||= new Set());
+    for (const h of older) {
+      seen.add(h.at);
+      const item = document.createElement('details');
+      const when = document.createElement('summary');
+      when.textContent = tt('unreadOlder', { at: clockOf(h.at), ago: ago(h.at) }) + (h.task ? '　·　' + tt('task', { t: h.task }) : '');
       const rep = document.createElement('div'); rep.className = 'report';
       const hs = splitDecide(h.report);
-      renderReport(rep, trMod([hs.rest, hs.todo && `**${tt('todoHead')}**\n${hs.todo}`].filter(Boolean).join('\n\n') || h.report) || tt('noContent'));
-      item.append(sum, rep); return item;
-    }));
+      // a report that was only questions keeps them here: once answered they leave the decide block
+      renderReport(rep, trMod(hs.rest || (hs.decide ? `**${tt('decide')}**\n${hs.decide}` : '')) || tt('noContent'));
+      item.append(when, rep);
+      card.append(item);
+    }
+    const box = document.createElement('details'); box.className = 'older';
+    box.append(head, card);
+    el.replaceChildren(box);
+    markRead(d);
+  }
+  // the clock time of a report: HH:MM today, M/D HH:MM before
+  function clockOf(t) {
+    const d = new Date(t), hm = d.toLocaleTimeString(LANG === 'zh' ? 'zh-TW' : 'en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
+    return (d.toDateString() === new Date().toDateString() ? '' : `${d.getMonth() + 1}/${d.getDate()} `) + hm;
+  }
+  // the to-do changes of the unread reports and the current one, as one list: an item listed again keeps only its latest
+  // line, where that one stood. Same item the way the mod's todoUnmatched pairs them: its words with spaces and punctuation
+  // left out are equal, or one starts with the other (a state appended after its opening words); never a fixed-length
+  // key, which made two items that open alike one. The "其餘 N 條沒變" lines go.
+  const TODO_REST_RE = /(其餘|共)\s*\d+\s*條|\d+\s*more\b/i;
+  const todoWords = l => l.replace(/^\s*[-*+]\s*/, '').replace(/^(✓\s*(做完|Done)\s*[：:]?|〔[^〕]*〕|\[[^\]]*\])\s*/i, '').replace(/[\s*`，、,。.：:；;（）()「」"'→\-]/g, '');
+  const sameTodo = (a, b) => a.length >= 4 && b.length >= 4 && (a === b || a.startsWith(b) || b.startsWith(a));
+  function mergedTodo(d, todo) {
+    const parts = shownUnread(d).filter(h => h.at !== d.reportedAt).map(h => splitDecide(h.report).todo).concat(todo);
+    const lines = [...new Set(parts.flatMap(t => (t || '').split('\n')).filter(l => l.trim() && !TODO_REST_RE.test(l)))];
+    const words = lines.map(l => /^\s*[-*+]\s/.test(l) ? todoWords(l) : '');
+    return lines.filter((l, i) => !words[i] || !words.some((w, j) => j > i && w && sameTodo(words[i], w))).join('\n');
   }
   function renderHistory(d) {
     const past = Array.isArray(d.history) ? d.history.slice(0, -1).reverse() : [];
@@ -2369,7 +2465,52 @@
   }
   closeOnBackdrop(modal, closeModal);
   document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !modal.hidden) closeModal(); });
-  mReply.addEventListener('input', () => { if (modalId) drafts[modalId] = mReply.value; });
+  mReply.addEventListener('input', () => { if (modalId) drafts[modalId] = mReply.value; const dd = modalId && desks.get(modalId); if (dd) paintPicks(openDecide(dd).decide || ''); });
+  // the options of the open questions: tap to answer, 全照建議 for every recommended one; the reply box shows the answer
+  function paintPicks(decide) {
+    const body = document.getElementById('m-decide-body'), recBtn = document.getElementById('m-decide-rec'), leftEl = document.getElementById('m-decide-left');
+    const items = decideItems(decide), usable = !!items.length && !mReply.disabled && canWrite;
+    const tops = [...body.querySelectorAll('ol > li')].filter(li => !li.parentElement.closest('li'));
+    // only where the rendered list lines up with the questions read from the text, one to one
+    const ok = usable && tops.length === items.length;
+    tops.forEach((li, i) => {
+      for (const o of li.querySelectorAll(':scope > ul > li, :scope > ol > li')) {
+        const m = /^\s*[(（]([a-z])[)）]/i.exec(o.textContent || '');
+        if (!ok || !m) { o.classList.remove('opt', 'on'); o.removeAttribute('role'); o.removeAttribute('tabindex'); delete o.dataset.n; continue; }
+        o.classList.add('opt'); o.setAttribute('role', 'button'); o.tabIndex = 0;
+        o.dataset.n = items[i].n; o.dataset.k = m[1].toLowerCase();
+      }
+    });
+    const picks = ok ? picksOf(mReply.value, items) : {};
+    for (const o of body.querySelectorAll('li.opt')) { const on = picks[o.dataset.n] === o.dataset.k; o.classList.toggle('on', on); o.setAttribute('aria-pressed', String(on)); }
+    recBtn.hidden = !ok || items.length < 2 || !items.some(it => it.rec);
+    recBtn.textContent = tt('decideRec');
+    const left = items.filter(it => !picks[it.n]).map(it => it.n);
+    leftEl.hidden = !ok || !Object.keys(picks).length || !left.length;
+    leftEl.textContent = tt('decidePickLeft', { n: left.join('、') });
+  }
+  function pickTo(n, k) {
+    const dd = modalId && desks.get(modalId); if (!dd) return;
+    const decide = openDecide(dd).decide || '', items = decideItems(decide);
+    mReply.value = setPick(mReply.value, items, n, k); drafts[modalId] = mReply.value;
+    paintPicks(decide);
+  }
+  {
+    const body = document.getElementById('m-decide-body');
+    const hit = ev => { const o = ev.target.closest('li.opt'); if (!o || ev.target.closest('a')) return null; return o; };
+    const tap = o => { const dd = desks.get(modalId), items = decideItems(openDecide(dd).decide || ''); const on = picksOf(mReply.value, items)[o.dataset.n] === o.dataset.k; pickTo(o.dataset.n, on ? null : o.dataset.k); };
+    body.addEventListener('click', ev => { const o = hit(ev); if (o && !String(window.getSelection?.() || '')) tap(o); });
+    body.addEventListener('keydown', ev => { const o = hit(ev); if (o && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); tap(o); } });
+    document.getElementById('m-decide-rec').addEventListener('click', () => {
+      const dd = modalId && desks.get(modalId); if (!dd) return;
+      const decide = openDecide(dd).decide || '', items = decideItems(decide);
+      // the ones you picked yourself stay: it fills the rest
+      let v = mReply.value;
+      const had = picksOf(v, items);
+      for (const it of items) if (it.rec && !had[it.n]) v = setPick(v, items, it.n, it.rec);
+      mReply.value = v; drafts[modalId] = v; paintPicks(decide);
+    });
+  }
   // Enter sends; Shift+Enter (or Cmd/Ctrl+Enter) still works as before for a newline / send
   const submitOnEnter = (ta, formId) => ta.addEventListener('keydown', ev => {
     if (ev.key !== 'Enter' || ev.isComposing || ev.keyCode === 229) return;  // let IME composition finish
@@ -2540,6 +2681,7 @@
   mForm.addEventListener('submit', async ev => {
     ev.preventDefault();
     if (!modalId) return;
+    { const dd = desks.get(modalId), items = dd ? decideItems(openDecide(dd).decide) : []; const v = expandPicks(mReply.value, items); if (v !== mReply.value) { mReply.value = v; drafts[modalId] = v; } }
     const routes = routeAnswers(modalId, mReply.value);
     // an answer meant for a member that cannot reach it: say so once instead of dropping it silently
     // so is a bare option letter to several questions, which the desk would have to guess
@@ -2553,15 +2695,89 @@
     }
     const note = routes.length ? '\n\n' + tt('routedNote', { items: routes.map(r => r.n).join('、'), who: [...new Set(routes.map(r => r.name))].join('、') }) : '';
     const refNote = todoRefNotes(modalId, mReply.value);
-    const ok = await send(modalId, mReply.value + (refNote ? '\n\n' + refNote : '') + (mReply.value.trim() ? note : ''), shots[modalId] || []);
+    // the desk and the text are fixed here: uploading pictures takes seconds, and the modal may be closed or another desk
+    // opened meanwhile (12-22: the pictures stayed in the box after sending and were sent again)
+    const id = modalId, typed = mReply.value;
+    mSend.textContent = tt('sending');
+    const ok = await send(id, typed + (refNote ? '\n\n' + refNote : '') + (typed.trim() ? note : ''), shots[id] || []);
+    mSend.textContent = tt('send');
     // a desk holds one instruction at a time: answers bound for the same member go as one, or the last overwrites the rest
     if (ok) {
       const byDesk = new Map();
       for (const r of routes) byDesk.set(r.id, [...(byDesk.get(r.id) || []), r.text]);
       for (const [id, texts] of byDesk) await instruct(id, texts.join('\n\n'));
     }
-    if (ok) { if (todoRefs[modalId]) delete todoRefs[modalId].picked; routeWarn.hidden = true; delete routeWarn.dataset.for; mReply.value = ''; delete shots[modalId]; delete fileNotes[modalId]; renderShots(); closeModal(); }
+    if (ok) {
+      if (todoRefs[id]) delete todoRefs[id].picked;
+      delete shots[id]; delete fileNotes[id]; delete drafts[id];
+      // still on that desk: empty the box, unless something new was typed while it sent
+      if (modalId === id) { routeWarn.hidden = true; delete routeWarn.dataset.for; if (mReply.value === typed) mReply.value = ''; else drafts[id] = mReply.value; renderShots(); if (!mReply.value) closeModal(); }
+    }
   });
+
+  // Answering by tapping (2026-12-22: "1. a 2. a 3. a" typed over and over). The reply box stays the one source: a tap
+  // writes its "N. x" there in place, the highlight is read back from it, and typed shortcuts are spelled out on send,
+  // so what the desk gets is the same "1. a 2. b" as before, routed to members the same way.
+  // decideItems: the questions of a 要你決定 block, in order, each with its option letters and the recommended one
+  function decideItems(decide) {
+    const items = [];
+    let cur = null;
+    for (const line of (decide || '').split('\n')) {
+      const q = /^\s*(\d{1,2})[.、)]\s*(.+)$/.exec(line);
+      if (q) { cur = { n: q[1], opts: [], rec: null }; items.push(cur); continue; }
+      const o = cur && /^\s*[-*+]?\s*[(（]([a-z])[)）]\s*(.+)$/i.exec(line);
+      if (o) { const k = o[1].toLowerCase(); cur.opts.push(k); if (cur.rec === null && /[（(]\s*(建議|recommended)\s*[）):：]/i.test(o[2])) cur.rec = k; }
+    }
+    return items.filter(it => it.opts.length);
+  }
+  const PICK_RE = /(^|\s)(\d{1,2})\s*[.、)]\s*[(（]?([a-z])[)）]?(?=$|[\s，,。.;；:：、])/gi;
+  // what the reply box answers, item number → option letter (a lone question answered with a bare letter too)
+  function picksOf(reply, items) {
+    const out = {};
+    for (const m of expandPicks(reply, items).matchAll(PICK_RE)) { const it = items.find(x => x.n === m[2]); if (it && it.opts.includes(m[3].toLowerCase())) out[m[2]] = m[3].toLowerCase(); }
+    const lone = items.length === 1 && /^\s*[(（]?([a-z])[)）]?(?=$|[\s，,。.;；:：、])/i.exec(reply);
+    if (lone && items[0].opts.includes(lone[1].toLowerCase()) && !Object.keys(out).length) out[items[0].n] = lone[1].toLowerCase();
+    return out;
+  }
+  // typed shortcuts, spelled out: "aba …" is one letter per question in order, "照建議 …" takes each recommended option;
+  // the rest of the line stays as typed after them. Anything else is left alone.
+  function expandPicks(reply, items) {
+    if (items.length < 2) return reply;
+    const s = reply.replace(/^\s+/, '');
+    const spell = picks => items.filter(it => picks[it.n]).map(it => `${it.n}. ${picks[it.n]}`).join('\n');
+    const rec = /^(照建議|全照建議|all recommended)(?=$|[\s，,。.;；:：、])[\s，,。.;；:：、]*/i.exec(s);
+    if (rec && items.some(it => it.rec)) { const rest = s.slice(rec[0].length).trim(); return spell(Object.fromEntries(items.map(it => [it.n, it.rec]))) + (rest ? ' ' + rest : ''); }
+    const run = /^([a-z]+)(?=$|[\s，,。.;；:：、])/i.exec(s);
+    if (run && run[1].length === items.length && [...run[1].toLowerCase()].every((k, i) => items[i].opts.includes(k))) {
+      const rest = s.slice(run[1].length).replace(/^[\s，,。.;；:：、]+/, '').trim();
+      return spell(Object.fromEntries(items.map((it, i) => [it.n, run[1][i].toLowerCase()]))) + (rest ? ' ' + rest : '');
+    }
+    return reply;
+  }
+  // a tap: item n gets letter k in the reply box (null takes its answer out), in place, keeping whatever else is typed;
+  // a new one goes after the answer before it in item order, note and all (what follows "1. a" up to the next answer is
+  // that answer's note: 2026-12-22, "1. a 先等" then 2 tapped gave "1. a 2. b 先等"), or first. Each answer starts its
+  // own line, so a note typed after one stays on its line (2026-12-22)
+  function setPick(reply, items, n, k) {
+    let text = expandPicks(reply, items);
+    const at = [...text.matchAll(PICK_RE)].filter(m => items.some(it => it.n === m[2]));
+    const mine = at.find(m => m[2] === n);
+    if (mine) {
+      const start = mine.index + mine[1].length, end = mine.index + mine[0].length;
+      if (k) return text.slice(0, start) + `${n}. ${k}` + text.slice(end);
+      // its note goes with it: left behind, it would read as the note of the answer before it
+      const after = at.find(m => m.index > mine.index);
+      const head = text.slice(0, mine.index), tail = (after ? text.slice(after.index) : '').replace(/^[ \t]+/, '');
+      return (head + (head && tail && !tail.startsWith('\n') ? mine[1] : '') + tail).replace(/\n[ \t]*\n+/g, '\n').trim();
+    }
+    if (!k) return text;
+    const order = items.map(it => it.n), before = at.filter(m => order.indexOf(m[2]) < order.indexOf(n)).at(-1);
+    if (!before) return `${n}. ${k}` + (text.trim() ? '\n' + text.replace(/^\s+/, '') : '');
+    const next = at.find(m => m.index > before.index);
+    if (!next) return text.replace(/\s+$/, '') + `\n${n}. ${k}`;
+    const pos = next.index + next[1].length;
+    return text.slice(0, next.index).replace(/[ \t]+$/, '') + '\n' + `${n}. ${k}\n` + text.slice(pos);
+  }
 
   // A decision a member will carry out ends its question line with "→ <desk name>": the viewer's answer to it also goes
   // straight into that member's session as their own words, so it needs no relay through the lead.
@@ -2623,7 +2839,6 @@
   // the report the open window shows you is read: stamped once per report, and only while the page is in front of you
   const readSent = {}, seenHere = {};   // desk id → the last read mark written; the reports this page showed you
   let modalUnread = null;
-  function seeAt(d, at) { (seenHere[d.id] ||= new Set()).add(at); markRead(d); }
   async function markRead(d) {
     if (!db || !canWrite || modalId !== d.id || modal.hidden || document.visibilityState !== 'visible') return;
     const seen = (seenHere[d.id] ||= new Set());
@@ -2774,7 +2989,10 @@
     const line = (cls, text) => { const el = document.createElement('div'); el.className = cls; el.textContent = text; box.append(el); return el; };
     line('wh', tt('wordHead'));
     if (w) {
-      line('ww', w.w); line('wm', w.m);
+      const ww = line('ww', w.w);
+      // the KK phonetic symbols taught in Taiwan (2026-12-14; earlier words have none)
+      if (w.k) { const k = document.createElement('span'); k.className = 'wk'; k.textContent = w.k; ww.append(k); }
+      line('wm', w.m);
       if (w.e) line('we', tt('wordEx') + w.e);
       if (w.x) line('wx', tt('wordMiss') + w.x);
     } else line('wm', wordMaking ? tt('wordMaking') : tt('wordNone'));
@@ -2782,7 +3000,7 @@
     if (past.length) {
       const det = document.createElement('details'), sum = document.createElement('summary'), ul = document.createElement('ul');
       sum.textContent = tt('wordPast', { n: past.length });
-      for (const x of past.slice(0, 60)) { const li = document.createElement('li'); li.textContent = `${x.date.slice(5)} ${x.w}：${x.m}`; ul.append(li); }
+      for (const x of past.slice(0, 60)) { const li = document.createElement('li'); li.textContent = `${x.date.slice(5)} ${x.w}${x.k ? ' ' + x.k : ''}：${x.m}`; ul.append(li); }
       det.append(sum, ul); box.append(det);
     }
     box.hidden = false;
@@ -2803,14 +3021,14 @@
           TUTOR_ROLE + ` Suggest 8 English words or short phrases that engineers in Taiwan often misuse, mistranslate, or do not know, and would use in ${topic}.`,
           '- Prefer everyday work English over rare words; no programming keywords.',
           rejected.length ? `- Not any of these: ${rejected.join(', ')}.` : '',
-          'Reply with one JSON object per line and nothing else: {"w": "<word or phrase>", "m": "<meaning in Traditional Chinese as used in Taiwan>", "e": "<one short English example sentence from that kind of work>", "x": "<a common misuse by Taiwanese engineers, in Traditional Chinese, or empty>"}',
+          'Reply with one JSON object per line and nothing else: {"w": "<word or phrase>", "k": "<its pronunciation in KK phonetic symbols as Taiwanese dictionaries print them, in square brackets, with ˋ (not ˈ) before the stressed syllable, e.g. [rɪˋvju]; for a phrase, the whole phrase>", "m": "<meaning in Traditional Chinese as used in Taiwan>", "e": "<one short English example sentence from that kind of work>", "x": "<a common misuse by Taiwanese engineers, in Traditional Chinese, or empty>"}',
         ].filter(Boolean).join('\n');
         const { text } = await sample([{ role: 'user', content: prompt }], { cache: false });
         const picks = text.split('\n').map(l => { try { return JSON.parse(l.trim().replace(/,$/, '')); } catch (e) { return null; } }).filter(o => o && typeof o.w === 'string' && o.w.trim() && typeof o.m === 'string');
         const fresh = picks.find(o => !seen.has(o.w.trim().toLowerCase()));
         if (fresh) {
           if (todayWord()) return;   // someone else's page picked one meanwhile
-          await db.collection('words').doc(todayKey()).set({ w: fresh.w.trim(), m: fresh.m.trim(), e: String(fresh.e || '').trim(), x: String(fresh.x || '').trim(), topic, at: now() });
+          await db.collection('words').doc(todayKey()).set({ w: fresh.w.trim(), k: String(fresh.k || '').trim(), m: fresh.m.trim(), e: String(fresh.e || '').trim(), x: String(fresh.x || '').trim(), topic, at: now() });
           return;
         }
         rejected = picks.map(o => o.w.trim());
@@ -2947,6 +3165,7 @@
   for (const [btn, answer] of [['m-perm-allow', 'allow'], ['m-perm-deny', 'deny']]) document.getElementById(btn).addEventListener('click', async () => {
     const d = desks.get(modalId);
     if (!d?.perm || !db || !canWrite) return;
+    if (answer === 'allow' && d.permFor !== d.perm.at && permLate(d)) { await retryPerm(d); fillModal(); return; }
     try { await db.doc('desks/' + d.id).update({ permAnswer: answer, permAnswerAt: now(), permFor: d.perm.at }); d.permFor = d.perm.at; fillModal(); }
     catch (e) { console.warn('permission answer failed', e); document.getElementById('m-perm-note').textContent = tt('permFailed', { e: String(e?.message || e).slice(0, 120) }); }
   });

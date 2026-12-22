@@ -64,4 +64,19 @@ ok('成員或一般桌的〔我〕不提醒', r === '', r)
 r = todoCheck(['- 〔等你〕 跟 CM 排 release'], ['- 〔等你〕 跟 CM 排 release'], '待處理\n其餘 1 條沒變', F, true)
 ok('組長只有〔等你〕不提醒', r === '', r)
 
+// 票號還在、開頭換了說法：同一條（2026-12-15 一桌一天被判 9 次）
+const keyFile = ['- 〔等你〕 ABC-4088 單號撞號空轉：已合併；已上測試站等 QA', '- 〔等你〕 ABC-2567 流水多算：等客服回覆']
+r = todoCheck(keyFile, keyFile, '## 待處理\n- 〔等你〕 ABC-4088：已上測試站，等 QA\n- 其餘 1 條沒變。', F)
+ok('票號相同、開頭改寫仍算有列到', r === '', r)
+r = todoCheck(keyFile, [keyFile[1]], '## 待處理\n- 其餘 1 條沒變。', F)
+ok('有票號的那條真的被刪掉還是抓到', r.includes('ABC-4088'), r)
+r = todoCheck(['- 〔我〕 ABC-1 改 A', '- 〔我〕 ABC-1 改 B'], ['- 〔我〕 ABC-1 改 A'], '## 待處理\n- 其餘 1 條沒變。', F)
+ok('同票號兩條刪一條還是抓到', r.includes('改 B'), r)
+
+r = todoCheck(['- 〔我〕 ABC-123：實作中', '- 〔等你〕 ABC-123：等 QA'], ['- 〔我〕 ABC-123：實作中', '- 〔等你〕 ABC-123：安排 release'], '## 待處理\n- 〔等你〕 ABC-123：安排 release\n- 其餘 1 條沒變。', F)
+ok('同票號兩條時不靠票號配對，刪掉的那條抓得到', r.includes('等 QA'), r)
+
+r = todoCheck(['- 〔我〕 處理 ABC-1 與 DEF-2 的問題'], ['- 〔我〕 DEF-2：等待 QA'], '## 待處理\n- 〔我〕 DEF-2：等待 QA\n- 其餘 0 條沒變。', F)
+ok('一條有兩個票號，用第二個也配得上', r === '', r)
+
 process.exit(fail)
