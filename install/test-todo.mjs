@@ -10,8 +10,9 @@ import { fileURLToPath } from 'node:url'
 const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'mod', 'hooks', 'register.tsx'), 'utf8')
 const from = src.indexOf('const TODO_LINE_RE'), fn = src.indexOf('function todoCheck'), to = src.indexOf('\n}\n', fn) + 3
 const body = src.slice(from, to).split('\n').filter(l => !/^const todo(Snap|Drift)?Path\b/.test(l) && !/^\s*(async function|if \(todoBefore|const saved|try \{ const v|await \$|todoBefore = next)/.test(l)).join('\n')
+const keyRe = src.slice(src.indexOf('const ISSUE_KEY_RE'), src.indexOf('\n', src.indexOf('const ISSUE_KEY_RE')) + 1)
 const dir = mkdtempSync(join(tmpdir(), 'todo-check-'))
-writeFileSync(join(dir, 'todo.mts'), `const TODO_DONE = () => '✓ 做完：'; const TODO_TAG = (k: string) => ({ you: '〔等你〕', me: '〔我〕', no: '〔不做〕' } as Record<string, string>)[k]; const TODO_AT_COMPUTER = () => '〔等你・電腦〕'\n${body}\nexport { todoCheck }\n`)
+writeFileSync(join(dir, 'todo.mts'), `const TODO_DONE = () => '✓ 做完：'; const TODO_TAG = (k: string) => ({ you: '〔等你〕', me: '〔我〕', no: '〔不做〕' } as Record<string, string>)[k]; const TODO_AT_COMPUTER = () => '〔等你・電腦〕'\n${keyRe}${body}\nexport { todoCheck }\n`)
 const { todoCheck } = await import(join(dir, 'todo.mts'))
 
 let fail = 0

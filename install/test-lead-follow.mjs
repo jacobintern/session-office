@@ -14,6 +14,7 @@ const setCap = cut('async function setCap', 'const LEAD_CHANGED_CONTEXT')
 const given = cut('const TASK_GIVEN_MS', 'async function syncTasks')
 const hireName = cut('const ISSUE_KEY_RE', '// the sender name of the office')
 const handover = cut('const HANDOFF_FRESH_MS', '// one hand-over per lead at a time')
+const inboxPending = cut('async function inboxPending', '// written and read by install/office-hook.sh')
 const result = cut('const RESULT_RE', 'const stripTodos') + cut('const stripTodos', '\n') + '\n'
 const dir = mkdtempSync(join(tmpdir(), 'lead-follow-'))
 writeFileSync(join(dir, 'm.mts'), `type Desk = any; type EngineInterface = any
@@ -27,7 +28,7 @@ const readRoster = async (_$: any, id: string) => rosterOf[id] ?? null
 export const left: any[] = []
 const leaveOffice = async (_$: any, activity: string) => { left.push(activity); me = null }
 const todoPath = (id: string) => '/todos/' + id + '.md', inboxPath = (id: string) => '/inbox/' + id + '.json'
-const logEvent = (_$: any, ev: string, data: any) => { events.push({ ev, ...data }) }
+${inboxPending}const logEvent = (_$: any, ev: string, data: any) => { events.push({ ev, ...data }) }
 export const saved: any[] = []
 const saveDesk = async (_$: any) => { saved.push(me.lead) }
 let clock = 0

@@ -251,7 +251,7 @@ async function leaveIfTakenOver($: EngineInterface) {
   const r = await readRoster($, me.id)
   if (!r?.takenBy || me.blocked && Date.now() - (r.dismissedAt ?? 0) < TAKEN_OVER_WAIT_MS) return
   // an instruction the page left in its inbox is run first (the turn it starts is waited out too)
-  if (!me.blocked) try { const inbox = JSON.parse(await $.fs.read(inboxPath(me.id))) as { instructionAt?: number }; if ((inbox.instructionAt ?? 0) > (me.instructionDoneAt ?? 0)) return } catch { /* no inbox */ }
+  if (!me.blocked && (await inboxPending($, me.id, me.instructionDoneAt))) return
   await leaveOffice($, '已交棒給新組長，下線')
 }
 // with two desks of one name (a hand-over under way) notices go to the newer one: the older is on its way out
@@ -278,6 +278,10 @@ const boardsDir = () => `${officeDir}/boards`
 const boardFile = (id: string) => `${boardsDir()}/${id}.json`
 const boardPostDir = () => `${boardsDir()}/posts`
 const inboxPath = (id: string) => `${inboxDir()}/${id}.json`
+// whether a desk's inbox still holds an instruction it has not run (no inbox: no)
+async function inboxPending($: EngineInterface, id: string, doneAt: number | null | undefined): Promise<boolean> {
+  try { return ((JSON.parse(await $.fs.read(inboxPath(id))) as { instructionAt?: number }).instructionAt ?? 0) > (doneAt ?? 0) } catch { return false }
+}
 // written and read by install/office-hook.sh, the settings hooks
 const hookDir = () => `${officeDir}/hook`
 // The event log: one JSON line per thing worth checking afterwards (the mod loading, an instruction taken,
@@ -1476,11 +1480,7 @@ async function cloneFor($: EngineInterface, cwd: string, project: string, name: 
 async function tellHandoverFailed($: EngineInterface, from: string, error: string) {
   // told like the other notices: only when nothing waits in its inbox
   let busy = false
-  try {
-    const inbox = JSON.parse(await $.fs.read(inboxPath(from))) as { instructionAt?: number }
-    const desk = JSON.parse(await $.fs.read(deskPath(from))) as Desk
-    busy = (inbox.instructionAt ?? 0) > (desk.instructionDoneAt ?? 0)
-  } catch { /* no inbox yet */ }
+  try { busy = await inboxPending($, from, (JSON.parse(await $.fs.read(deskPath(from))) as Desk).instructionDoneAt) } catch { /* no desk */ }
   if (!busy) await $.fs.write(inboxPath(from), JSON.stringify({ instruction: `<cross-session-message from-name="${OFFICE_SENDER}">\n（Session Office：接班組長開不起來（${error.slice(0, 200)}），你繼續當組長，並在這次回報裡告訴使用者；要再交棒，直接再呼叫 handover。）\n${OFFICE_NOTICE_TAIL}`, instructionAt: Date.now() })).catch(() => {})
 }
 // a tab that opened is no fresh lead yet: claude can end at once (an update, a sign-in, a folder-trust prompt nobody
@@ -1815,7 +1815,8 @@ async function warnMemberQuiet($: EngineInterface, desks: Desk[]) {
     // The wait counts as news up to its last minute: the turn its result starts keeps the desk at work with no new
     // stateAt, so counting from that turn's old start told the lead about a member that had just got back to it
     // (2026-12-15: 8 of 43 notices came right after a member's MR watch or test run ended, after 18-120 minutes).
-    if (d.bg?.n && now - (d.seenAt ?? 0) < MEMBER_STALE_MS && now - (d.bg.first?.since ?? now) < MEMBER_BG_QUIET_MS) { quietTold[d.id] = { since: now, step: 0, bgAt: now }; continue }
+    // (refreshed once a minute, not every round: each refresh rewrites the file)
+    if (d.bg?.n && now - (d.seenAt ?? 0) < MEMBER_STALE_MS && now - (d.bg.first?.since ?? now) < MEMBER_BG_QUIET_MS) { if (!(now - (quietTold[d.id]?.bgAt ?? 0) < 60_000)) quietTold[d.id] = { since: now, step: 0, bgAt: now }; continue }
     const lead = leadNamed(desks, d.lead)
     if (!lead) continue
     const name = d.title || d.label || d.id.slice(0, 8)
@@ -2337,7 +2338,7 @@ const TODO_LINE_RE = /^\s*[-*]\s*(〔[^〕]+〕|\[[^\]]+\])\s*(.*)$/
 // reply that shortened an item ("…次數，以及…" for "…次數、各桌…") no longer matched it.
 const TODO_MATCH_MIN = 12
 const todoNorm = (line: string) => (TODO_LINE_RE.exec(line)?.[2] ?? '').replace(/[\s*`，、,。.：:；;（）()「」"'→\-]/g, '')
-const todoKeys = (line: string) => [...new Set((TODO_LINE_RE.exec(line)?.[2] ?? '').match(/\b[A-Z][A-Z0-9]{1,9}-\d+\b/g) ?? [])]
+const todoKeys = (line: string) => [...new Set((TODO_LINE_RE.exec(line)?.[2] ?? '').match(ISSUE_KEY_RE) ?? [])]
 const sharedOpening = (a: string, b: string) => { let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++; return i }
 // pairs each of `from` with one of `to`; returns the indexes of `from` left without one
 function todoUnmatched(from: string[], to: string[]): number[] {
@@ -2640,8 +2641,10 @@ async function bridgeTick($: EngineInterface) {
     if (clearChecks < 2) { lastTick.note = '剛啟動：再看一次頁面上有沒有另一台橋接，才開始同步'; return }
     if (tickCount === 4 || tickCount % JIRA_EVERY === 0) { lastTick.note = '抓 Jira'; await syncJira($) }
     if (tickCount === 3 || tickCount % 2 === 0) await syncCodex($, tickCount === 3 || tickCount % CODEX_EVERY === 0)
-    if (tickCount % (JIRA_EVERY * 30) === 0) await $.process.run(['find', imagesDir(), filesDir(), '-type', 'f', '-mtime', '+7', '-delete']).catch(() => {})
-    if (tickCount % (JIRA_EVERY * 30) === 0) await $.process.run(['sh', '-c', TODO_PRUNE_SH, 'sh', `${officeDir}/todos`, deskDir()], { timeoutMs: 10000 }).catch(() => {})
+    if (tickCount % (JIRA_EVERY * 30) === 0) {
+      await $.process.run(['find', imagesDir(), filesDir(), '-type', 'f', '-mtime', '+7', '-delete']).catch(() => {})
+      await $.process.run(['sh', '-c', TODO_PRUNE_SH, 'sh', `${officeDir}/todos`, deskDir()], { timeoutMs: 10000 }).catch(() => {})
+    }
     if (tickCount % 2 === 0) { lastTick.note = '問 Codex'; await serveCodexAsks($) }
     if (tickCount % 2 === 1) { lastTick.note = '同步事件'; await syncEvents($) }
     if (tickCount % (JIRA_EVERY * 30) === 0 && cfg.codex !== false) await pruneCodexAsks($)

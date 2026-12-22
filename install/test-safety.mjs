@@ -17,11 +17,13 @@ const attach = cut('const ATTACHMENTS', '// A "新開 session" form')
 const perm = cut('const PERM_COMMAND_MAX', 'function describe(')
 const handover = cut('const handoverPath', 'const LEAD_CONTEXT')
 const check = cut('async function tellHandoverFailed', 'async function openHires')
+const inboxPending = cut('async function inboxPending', '// written and read by install/office-hook.sh')
 const dir = mkdtempSync(join(tmpdir(), 'safety-'))
 writeFileSync(join(dir, 'm.mts'), `type EngineInterface = any; type Desk = any
 const officeDir = '/office', home = '/Users/u', OFFICE_URL = 'u', OFFICE_SENDER = 'Session Office', OFFICE_NOTICE_TAIL = '(tail)'
 const tilde = (p: string) => p === home || p.startsWith(home + '/') ? '~' + p.slice(home.length) : p
 const inboxPath = (id: string) => '/office/inbox/' + id + '.json', deskPath = (id: string) => '/office/desks/' + id + '.json'
+${inboxPending}
 export const reports: string[] = [], calls: any[] = [], events: any[] = []
 const report = (_$: any, m: string) => { reports.push(m) }
 const adCall = async (_$: any, a: any) => { calls.push(a); return { docs: [{ id: a.doc_id, version: 1, data: { b64: 'aGk=', mime: 'image/png' } }] } }
