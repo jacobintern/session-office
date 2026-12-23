@@ -24,6 +24,8 @@ under **Unreleased**.
   your Mac.
 
 ### Changed
+- A desk whose permission you answered on the page goes back to its seat at
+  once, instead of standing in front of you until the session picks the answer up;
 - Desks sit in two columns of pods at most, spread over the floor with an aisle between them, and further pods go downwards; a wide screen used to put three or more pods side by side.
 
 - The options under 要你決定 can be tapped: a tap writes "1. a" into the reply
@@ -190,6 +192,18 @@ under **Unreleased**.
   (`install/test-todo.mjs`).
 
 ### Fixed
+
+- The office moved to another computer or a container keeps its to-dos: the first bridge on a computer with no to-do files writes every desk's to-do file back from the page's copy (a computer that has any is left as it is, since a file gone there was removed on purpose). Before, a session there saw none of its desk's to-dos, and a lead taking over or a conversation carried on copied nothing.
+
+- A member's allow is asked in one place: the lead's desk. A step the
+  member's auto mode refused (no dialog to press) is now shown there too, under
+  成員等你允許, with 允許重跑 (sends the member your allow to run it again) and
+  不用; the lead no longer lists members' permission prompts or blocks as its
+  own questions, so the same allow is not asked twice. When the lead's choice has a member merge (or run another step that asks each time), the option now says the member will still ask once and that 成員等你允許 on the lead's desk is where to allow it.
+
+- Less work under each key: theme colours are read once a second instead of
+  on every draw, the answer picks follow the typing once it pauses, and a
+  growing text box is not measured again while the text still fits.
 - A reply with no 要你決定 heading showed its last line as a decision when the line merely held a ? ("wait for the A? fix"): without the heading, a closing paragraph now counts only with a full-width ？ or a line that ends in ?.
 - Pictures attached to a reply no longer stay in the box after it is sent when the modal was closed or another desk opened while they uploaded (they were then sent again). The send now keeps the desk it started on, and the button reads 傳送中… meanwhile.
 - A step auto mode's classifier blocked left no trace on the page: the session got the block and the person saw nothing to act on. The turn's report now says which steps were blocked and how to let one through (press allow in that session's terminal, or say so in that desk in your own words), above its 待處理 and 要你決定. A mod cannot turn such a block into a prompt: the engine's own security plugin overrules it.
@@ -282,6 +296,8 @@ under **Unreleased**.
   limit changed on the page) wins over `CLAUDE_OFFICE_LEAD` / `CLAUDE_OFFICE_CAP`.
 
 ### Added
+
+- Getting started on the empty office floor: until the first session sits down, the page lists the steps (download, start with `run.sh` or `install.sh`, the Claude login, the feature setup, the first session), and ticks each one itself as the bridge comes up, the setup is saved and a desk appears. The header says the bridge is not connected yet, not that it is down, until it first connects.
 
 - First-run setup on the page: on the first visit it asks which optional
   features to use (Codex secretary, English tutor, usage analyst, the city,

@@ -138,7 +138,15 @@
     position: absolute; inset: auto 12px 12px 12px; background: var(--bubble); color: var(--bubble-fg);
     border-radius: 6px; padding: 10px 14px; font-size: .9rem; box-shadow: 0 2px 0 rgba(0,0,0,.15);
   }
-  .empty code { font-family: var(--mono); font-size: .85em; }
+  .empty code { font-family: var(--mono); font-size: .85em; overflow-wrap: anywhere; }
+  /* the first-run steps: over the whole floor until the first session sits down */
+  .empty.start { inset: 12px; overflow-y: auto; line-height: 1.5; }
+  .empty.start h3 { font-size: .95rem; margin: 0 0 .4em; }
+  .empty.start ol { margin: 0; padding-left: 1.6em; }
+  .empty.start li { margin: .45em 0; }
+  .empty.start li.done { opacity: .6; }
+  .empty.start li.done::marker { content: '✓  '; }
+  .empty.start li.now { font-weight: 500; }
   .roster { display: flex; flex-direction: column; gap: 2px; }
   .povw { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
   .povw h2 { font-size: .9rem; font-weight: 600; margin: 0; color: var(--muted); }
@@ -628,7 +636,15 @@
   let wordsDocs = null;       // the tutor's word of the day, one doc per date (collection words); null until loaded
   let hover = null;
 
-  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  // read hundreds of times per canvas frame: kept for a second, so a theme change still shows
+  const cssCache = new Map(); let cssAt = 0;
+  const css = n => {
+    const t = performance.now();
+    if (t - cssAt > 1000) { cssCache.clear(); cssAt = t; }
+    let v = cssCache.get(n);
+    if (v === undefined) { v = getComputedStyle(document.documentElement).getPropertyValue(n).trim(); cssCache.set(n, v); }
+    return v;
+  };
   const hash = s => { let h = 2166136261; for (const ch of s) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
   const PALETTE = ['#e0565b', '#3d8bd6', '#48a86a', '#d79a2b', '#9b63d1', '#2aa7a3', '#d66aa6', '#7f8c3a'];
   const colorOf = id => PALETTE[hash(id) % PALETTE.length];
@@ -676,18 +692,25 @@
       jiraMeta: '{n} 張 · {ago}', jiraStale: '超過 10 分鐘沒更新，看一下橋接視窗（/office status）。', jiraEmpty: '沒有指派給你的未完成票。',
       code: '（程式碼）',
       askOpts: '它在等你回答：點選項，或直接在下面打字回答（terminal 也能答，先答的算數）。', askOld: '它在 terminal 問你問題（舊版 mod 看不到題目），請切過去作答。',
-      permLate: '等超過 10 分鐘，網頁的允許／拒絕已經失效：按「重試」讓它中斷這一輪、重跑這一步（核准提示會重新出現），或到它的 terminal 分頁按。', permLateBtn: '到 terminal 按', permRetry: '重試', permRetrying: '重試中…', permAlways: '永遠允許', permFailed: '沒送出去（{e}）：再按一次，或到它的 terminal 分頁按。', dialogWait: '{cmd} 在它的 terminal 開了一個對話框，網頁回答不了：請切到它的分頁回答。回答之前，頁面送的指令會排隊。', permWait: '這個 session 在等你確認權限：在下面按允許或拒絕，或到它的 terminal 分頁回答。確認之前，頁面送的回覆會排隊。', permAllow: '允許', permDeny: '拒絕', permSent: '已送出，等它繼續…', teamPermH: '成員等你允許（{n}）', teamPermNote: '在這裡按等於你在「{name}」那桌本人按：回答的是它自己的權限對話框。',
+      permLate: '等超過 10 分鐘，網頁的允許／拒絕已經失效：按「重試」讓它中斷這一輪、重跑這一步（核准提示會重新出現），或到它的 terminal 分頁按。', permLateBtn: '到 terminal 按', permRetry: '重試', permRetrying: '重試中…', permAlways: '永遠允許', permFailed: '沒送出去（{e}）：再按一次，或到它的 terminal 分頁按。', dialogWait: '{cmd} 在它的 terminal 開了一個對話框，網頁回答不了：請切到它的分頁回答。回答之前，頁面送的指令會排隊。', permWait: '這個 session 在等你確認權限：在下面按允許或拒絕，或到它的 terminal 分頁回答。確認之前，頁面送的回覆會排隊。', permAllow: '允許', permDeny: '拒絕', permSent: '已送出，等它繼續…', teamPermH: '成員等你允許（{n}）', teamBlockNote: '「{name}」這輪被 auto mode 擋下，沒有對話框可以按。按「允許重跑」會替你告訴它：你允許，照原樣重跑這一步。', teamBlockAllow: '允許重跑', teamBlockSkip: '不用', teamBlockSent: '已告訴它重跑', teamBlockSkipped: '已略過', teamPermNote: '在這裡按等於你在「{name}」那桌本人按：回答的是它自己的權限對話框。',
       ctx: 'context 剩 {p}%', ctxUsed: '（已用 {used} / {win}）', cost: '花費 ${c}', seat: '座位 {n}', task: '任務：{t}', noTask: '還沒有任務',
       sent: '已送出「{text}」，等 session 接手（{ago}）', sentRetried: '「{text}」第一次沒進到對話，已重送（{ago}）', sentLost: '「{text}」沒送到：{why}。請再傳一次，或到它的 terminal 輸入。', lostHint: '上一則指令沒送到，點開看原因', lostTag: '沒送到', reportedAgo: '匯報 {ago}', updatedAgo: '最後更新 {ago}',
       histN: '之前的回覆（{n}）', noContent: '（沒有內容）', question: '問題', multi: '（可複選）', sendAnswer: '送出答案', image: '附圖 {n}', remove: '移除', seeImage: '請看附圖。', seeFile: '請看附件。', phoneReset: '・{at} 重置', pastedText: '貼上的文字 #{n}', pastedLen: '{n} 字', fileTooBig: '「{name}」超過 10MB，沒有附上', fileFailed: '「{name}」讀不到，沒有附上',
       bridgeDown: '橋接視窗沒在跑（最後一次 {ago}），辦公室不會更新，指令也送不出去。watchdog 每分鐘會自動重開一個；要手動開就在新分頁跑 CLAUDE_OFFICE_BRIDGE=1 claude --dangerously-skip-permissions，原因可以用 install/install.sh --check 查。',
       bridgeNone: '還沒有橋接視窗。跑 install/install.sh 讓 watchdog 自動開，或在新分頁跑 CLAUDE_OFFICE_BRIDGE=1 claude --dangerously-skip-permissions。',
       bridgeClash: '這個頁面有兩台在同步：{holder} 在跑，{host} 偵測到後停著待命（一台一個頁面，兩台同步會互相把桌子刪掉）。要兩台都用，就替 {host} 另外發佈一個頁面、把它的 officeUrl 改過去；不用就關掉 {host} 的橋接。',
-      bridgeOk: '橋接 {ago}', bridgeOff: '橋接斷線', bridgeWait: '橋接 連線中…', bridgeTip: '橋接視窗最後一次同步：{ago}',
+      bridgeOk: '橋接 {ago}', bridgeOff: '橋接斷線', bridgeNever: '橋接 還沒連上', bridgeWait: '橋接 連線中…', bridgeTip: '橋接視窗最後一次同步：{ago}',
       netOff: '你的網路斷了', netOffBanner: '這台瀏覽器沒有網路：畫面停在最後一次收到的狀態，橋接器本身可能還在跑。網路回來會自動接上。', linkWait: '重新連線中…', linkWaitBanner: '跟資料庫的連線斷過，正在重新接上（第 {n} 次）；畫面可能是舊的。',
       reqPending: '等橋接開新 session：{where}（{ago}）', reqStarted: '已開新分頁', reqFailed: '開不起來',
       iconPerm: '在 terminal 等你確認權限', iconAsk: '在等你回答', iconReport: '來匯報',
       dbFail: '連不上資料庫。請重新整理頁面，或確認你已登入 claude.ai。', needLogin: '需要登入 claude.ai 才能看到即時狀態。',
+      startH: '開始使用：照下面的步驟做，做完的會自動打勾',
+      start1: '<b>準備</b>：電腦裝好 Docker，下載 Session Office：<code>git clone https://github.com/jacobintern/session-office</code>',
+      start2: '<b>啟動</b>：在下載的資料夾裡跑 <code>install/container/run.sh 這一頁的網址 你的專案資料夾</code>（網址在瀏覽器網址列，或分享選單的「複製連結」）。Mac 上用 iTerm2 的話，改跑 <code>install/install.sh</code>。',
+      start3: '<b>登入</b>：同一個終端機接著會帶你登入 Claude：照畫面打開網址、把代碼貼回終端機。Jira 和 Codex 可以先略過，之後再設。登入後一分鐘內，上面的「橋接」會亮綠燈。',
+      start4: '<b>選功能</b>：橋接連上後，這一頁會自己跳出「設定」，選好按儲存。',
+      start5c: '<b>開第一個 session</b>：按上面的「＋ 新開 session」選資料夾；或在電腦上跑 <code>docker exec -it session-office tmux attach</code>，按 <code>Ctrl+b c</code> 開新視窗，打 <code>claude</code>。它會自己走進來坐下。',
+      start5m: '<b>開第一個 session</b>：按上面的「＋ 新開 session」選資料夾，或在 iTerm2 裡任何專案資料夾打 <code>claude</code>。它會自己走進來坐下。',
       noSessions: '還沒有 session 進來。裝好 <code>office</code> mod 的 session 啟動後會自己走進來坐下。', liveBroken: '即時更新中斷（{code}），請重新整理。',
       phoneNone: '沒有人在等你。', phoneNote: '辦公室畫面在手機上不顯示；在電腦上開同一個網址就有。', phonePerm: '等權限', phoneAsk: '等你回答', phoneDialog: '卡在 terminal', phoneReply: '回覆', phoneAnswer: '回答', phoneAssign: '派工', backToList: '‹ 回清單',
     },
@@ -725,18 +748,25 @@
       jiraMeta: '{n} · {ago}', jiraStale: 'Not updated for over 10 minutes; check the bridge (/office status).', jiraEmpty: 'No open tickets assigned to you.',
       code: '(code)',
       askOpts: 'It is waiting for your answer: pick an option, or type an answer below (the terminal works too; the first answer counts).', askOld: 'It is asking you something in the terminal (an older mod; the question is not shown here). Switch over to answer.',
-      permLate: 'It waited over 10 minutes, so 允許／拒絕 here no longer reach it: press Retry to end this round and run the step again (the prompt comes back here), or answer in its terminal tab.', permLateBtn: 'Answer in the terminal', permRetry: 'Retry', permRetrying: 'Retrying…', permAlways: 'Always allow', permFailed: 'Not sent ({e}): press again, or answer in its terminal tab.', dialogWait: '{cmd} opened a dialog in its terminal that the page cannot answer: switch to its tab. Page instructions queue until it is answered.', permWait: 'This session is waiting for your permission: allow or deny below, or answer in its terminal tab. Replies from the page wait until then.', permAllow: 'Allow', permDeny: 'Deny', permSent: 'Sent; waiting for it to go on…', teamPermH: 'Members waiting for your allow ({n})', teamPermNote: 'Pressing here is you pressing at "{name}" in person: it answers that session\'s own permission dialog.',
+      permLate: 'It waited over 10 minutes, so 允許／拒絕 here no longer reach it: press Retry to end this round and run the step again (the prompt comes back here), or answer in its terminal tab.', permLateBtn: 'Answer in the terminal', permRetry: 'Retry', permRetrying: 'Retrying…', permAlways: 'Always allow', permFailed: 'Not sent ({e}): press again, or answer in its terminal tab.', dialogWait: '{cmd} opened a dialog in its terminal that the page cannot answer: switch to its tab. Page instructions queue until it is answered.', permWait: 'This session is waiting for your permission: allow or deny below, or answer in its terminal tab. Replies from the page wait until then.', permAllow: 'Allow', permDeny: 'Deny', permSent: 'Sent; waiting for it to go on…', teamPermH: 'Members waiting for your allow ({n})', teamBlockNote: '"{name}" was blocked by auto mode this round, with no dialog to press. Allow a rerun tells it for you that you allow it: run that step again, as it was.', teamBlockAllow: 'Allow a rerun', teamBlockSkip: 'Skip', teamBlockSent: 'Told it to rerun', teamBlockSkipped: 'Skipped', teamPermNote: 'Pressing here is you pressing at "{name}" in person: it answers that session\'s own permission dialog.',
       ctx: 'context {p}% left', ctxUsed: ' ({used} / {win} used)', cost: 'cost ${c}', seat: 'desk {n}', task: 'Task: {t}', noTask: 'No task yet',
       sent: 'Sent “{text}”, waiting for the session to pick it up ({ago})', sentRetried: '“{text}” did not reach the conversation; sent again ({ago})', sentLost: '“{text}” was not delivered: {why}. Send it again, or type it in its terminal.', lostHint: 'The last instruction was not delivered; open it to see why', lostTag: 'Not delivered', reportedAgo: 'reported {ago}', updatedAgo: 'updated {ago}',
       histN: 'Earlier replies ({n})', noContent: '(empty)', question: 'Question', multi: ' (pick any)', sendAnswer: 'Send answer', image: 'Image {n}', remove: 'Remove', seeImage: 'See the attached image.', seeFile: 'See the attached file.', phoneReset: ' · resets {at}', pastedText: 'Pasted text #{n}', pastedLen: '{n} chars', fileTooBig: '“{name}” is over 10MB and was not attached', fileFailed: '“{name}” could not be read and was not attached',
       bridgeDown: 'The bridge is not running (last seen {ago}): the office will not update and instructions cannot go out. The watchdog reopens one every minute; to start one yourself, run CLAUDE_OFFICE_BRIDGE=1 claude --dangerously-skip-permissions in a new tab, and install/install.sh --check shows why it stopped.',
       bridgeNone: 'No bridge yet. Run install/install.sh so the watchdog opens one, or run CLAUDE_OFFICE_BRIDGE=1 claude --dangerously-skip-permissions in a new tab.',
       bridgeClash: 'Two bridges are syncing this page: {holder} is running, and {host} saw it and is standing by (one page, one bridge: two delete each other\'s desks). To use both, publish another page for {host} and point its officeUrl there; otherwise close the bridge on {host}.',
-      bridgeOk: 'Bridge {ago}', bridgeOff: 'Bridge down', bridgeWait: 'Bridge connecting…', bridgeTip: 'Last bridge sync: {ago}',
+      bridgeOk: 'Bridge {ago}', bridgeOff: 'Bridge down', bridgeNever: 'Bridge not connected yet', bridgeWait: 'Bridge connecting…', bridgeTip: 'Last bridge sync: {ago}',
       netOff: 'You are offline', netOffBanner: 'This browser has no network: the page shows the last state it received; the bridge itself may still be running. It reconnects when the network is back.', linkWait: 'Reconnecting…', linkWaitBanner: 'The database connection dropped and is being reopened (attempt {n}); what you see may be stale.',
       reqPending: 'Waiting for the bridge to open a session: {where} ({ago})', reqStarted: 'Opened a new tab', reqFailed: 'Could not open',
       iconPerm: 'Waiting for a permission prompt in the terminal', iconAsk: 'Waiting for your answer', iconReport: 'Reporting',
       dbFail: 'Cannot reach the database. Reload the page, or check that you are signed in to claude.ai.', needLogin: 'Sign in to claude.ai to see live status.',
+      startH: 'Getting started: follow these steps; each one ticks itself when it is done',
+      start1: '<b>Prepare</b>: install Docker on the computer and download Session Office: <code>git clone https://github.com/jacobintern/session-office</code>',
+      start2: '<b>Start</b>: in that folder run <code>install/container/run.sh this-page-url your-project-folder</code> (the URL is in the address bar, or Copy link in the share menu). On a Mac with iTerm2, run <code>install/install.sh</code> instead.',
+      start3: '<b>Log in</b>: the same terminal then takes you through the Claude login: open the link it shows and paste the code back. Jira and Codex can wait. Within a minute of the login the bridge light above turns green.',
+      start4: '<b>Pick features</b>: once the bridge is up, this page opens Settings by itself; choose and save.',
+      start5c: '<b>Open your first session</b>: press “+ New session” above and pick a folder, or on the computer run <code>docker exec -it session-office tmux attach</code>, press <code>Ctrl+b c</code> for a new window and type <code>claude</code>. It walks in and takes a desk.',
+      start5m: '<b>Open your first session</b>: press “+ New session” above and pick a folder, or type <code>claude</code> in iTerm2 in any project folder. It walks in and takes a desk.',
       noSessions: 'No sessions yet. A session with the <code>office</code> mod walks in and takes a desk when it starts.', liveBroken: 'Live updates stopped ({code}); please reload.',
       phoneNone: 'Nobody is waiting for you.', phoneNote: 'The office is not drawn on a phone; open the same address on a computer for it.', phonePerm: 'permission', phoneAsk: 'your answer', phoneDialog: 'terminal dialog', phoneReply: 'Reply', phoneAnswer: 'Answer', phoneAssign: 'Assign', backToList: '‹ Back to the list',
     },
@@ -816,7 +846,10 @@
     retryAt[d.id] = d.perm.at; rosterDirty = true;
     if (!(await instruct(d.id, '/office retry'))) { delete retryAt[d.id]; rosterDirty = true; }
   }
-  const isWaiting = d => d.state === 'reporting' && !(d.ackAt && d.ackAt >= (d.reportedAt || 0));
+  // a permission you answered on the page: the desk goes back to its seat to carry on while the answer reaches it
+  // (2026-12-23: after 允許 it stood in front of you until the session picked the answer up)
+  const permSent = d => d.blocked === 'permission' && !!d.perm && d.permFor === d.perm.at;
+  const isWaiting = d => d.state === 'reporting' && !(d.ackAt && d.ackAt >= (d.reportedAt || 0)) && !permSent(d);
   // 稍後處理: you sent a desk with open questions back to its seat; it queues again once it reports something new
   // reports to you that you have not seen: a report counts as read once its desk window showed it to you
   // (a reply that went only to a teammate does not count)
@@ -845,7 +878,7 @@
   const projectColor = name => PROJECT_COLORS[hash(name) % PROJECT_COLORS.length];
   // a reply the session has not started yet counts as work from when it was sent, not from the state before it
   const workingSince = d => d.state !== 'working' && isPending(d) ? d.instructionAt : d.stateAt;
-  const effState = d => liveness(d) !== 'live' ? 'idle' : isSwitching(d) ? 'idle' : isWaiting(d) ? 'reporting' : (d.state === 'working' || isPending(d) ? 'working' : 'idle');
+  const effState = d => liveness(d) !== 'live' ? 'idle' : isSwitching(d) ? 'idle' : isWaiting(d) ? 'reporting' : (d.state === 'working' || isPending(d) || permSent(d) ? 'working' : 'idle');
   const STATE_TEXT = { working: tt('working'), reporting: tt('reporting'), idle: tt('idle') };
 
   // ---- layout -------------------------------------------------------------
@@ -946,7 +979,7 @@
     const stillAsking = d => !!(d.asked && !d.bg && d.state !== 'working' && !(d.ackAt >= d.asked.at));
     // a report settles a moment after the turn ends (the mod checks for background work 1.5 s later): no walk out and straight back
     const settled = d => !d.reportedAt || now() - d.reportedAt > 3000;
-    const isQueued = s => ((isWaiting(s.d) && settled(s.d)) || s.d.blocked || stillAsking(s.d)) && liveness(s.d) === 'live';
+    const isQueued = s => ((isWaiting(s.d) && settled(s.d)) || (s.d.blocked && !permSent(s.d)) || stillAsking(s.d)) && liveness(s.d) === 'live';
     const joining = L.slots.filter(s => isQueued(s) && actors.get(s.d.id)?.queueNo === undefined).sort((a, b) => (a.d.reportedAt || 0) - (b.d.reportedAt || 0));
     for (const s of joining) { let a = actors.get(s.d.id); if (!a) { a = { x: s.seatX, y: s.seatY, path: [], facing: 1, step: 0 }; actors.set(s.d.id, a); } a.queueNo = ++queueSeq; }
     for (const s of L.slots) if (!isQueued(s)) { const a = actors.get(s.d.id); if (a) delete a.queueNo; }
@@ -1710,6 +1743,7 @@
     document.getElementById('feed').hidden = !!officeCfg && !officeCfg.jiraSite;
     document.getElementById('setup-open').hidden = !officeCfg;
     maybeFirstSetup();
+    renderStart();
   }
   // what clicking her shows: what is left of each window and when it resets
   function codexCard() {
@@ -1915,7 +1949,7 @@
     const groups = { waiting: [], switching: [], working: [], idle: [], gone: [] };
     for (const d of L.list) {
       const st = effState(d);
-      groups[liveness(d) !== 'live' ? 'gone' : isSwitching(d) ? 'switching' : (isWaiting(d) || d.blocked) ? 'waiting' : st === 'working' ? 'working' : 'idle'].push(d);
+      groups[liveness(d) !== 'live' ? 'gone' : isSwitching(d) ? 'switching' : (isWaiting(d) || (d.blocked && !permSent(d))) ? 'waiting' : st === 'working' ? 'working' : 'idle'].push(d);
     }
     groups.waiting.sort((a, b) => (a.reportedAt || 0) - (b.reportedAt || 0));
     const titles = { waiting: tt('waitingYou'), switching: tt('switchGroup'), working: tt('working'), idle: tt('idle'), gone: tt('gone') };
@@ -1975,7 +2009,7 @@
     phoneEl.hidden = false;
     const live = L.list.filter(d => liveness(d) === 'live');
     const groups = { waiting: [], working: [], idle: [] };
-    for (const d of live) groups[(isWaiting(d) || d.blocked) ? 'waiting' : effState(d) === 'working' ? 'working' : 'idle'].push(d);
+    for (const d of live) groups[(isWaiting(d) || (d.blocked && !permSent(d))) ? 'waiting' : effState(d) === 'working' ? 'working' : 'idle'].push(d);
     groups.waiting.sort((a, b) => (a.reportedAt || 0) - (b.reportedAt || 0));
     // rebuilt only when something it shows changed (the time labels every 5 s are cheap; the cards are not)
     const lim = accountLimits() || [];
@@ -2069,15 +2103,42 @@
   }
   // a lead's desk also shows its members' permission dialogs, so the user answers them where they follow the project:
   // the answer goes to that member's own dialog (its desk's permAnswer), never to the lead
+  const blockSent = new Map();   // member id → the auto-mode block answered from this page, until the desk shows it
   function fillTeamPerm(d, lv) {
     const el = document.getElementById('m-teamperm'), pr = projectOf(d);
-    const team = d.role === 'lead' && pr && lv === 'live' ? [...desks.values()].filter(x => x.id !== d.id && x.role === 'member' && x.blocked === 'permission' && x.perm && liveness(x) === 'live' && projectOf(x)?.name === pr.name) : [];
-    const key = JSON.stringify([LANG, canWrite, team.map(x => [x.id, x.title, x.perm.at, x.permFor, x.report, permLate(x), retrying(x), permErr.get(x.id)?.msg])]);
-    el.hidden = !team.length;
+    const members = d.role === 'lead' && pr && lv === 'live' ? [...desks.values()].filter(x => x.id !== d.id && x.role === 'member' && liveness(x) === 'live' && projectOf(x)?.name === pr.name) : [];
+    const team = members.filter(x => x.blocked === 'permission' && x.perm);
+    // a step auto mode refused has no dialog: the member's desk keeps it (autoBlocked) until the user answers here or 2 hours pass
+    const blocked = members.filter(x => x.autoBlocked?.steps?.length && x.autoBlockedFor !== x.autoBlocked.at && now() - x.autoBlocked.at < 2 * 3600 * 1000);
+    const key = JSON.stringify([LANG, canWrite, team.map(x => [x.id, x.title, x.perm.at, x.permFor, x.report, permLate(x), retrying(x), permErr.get(x.id)?.msg]), blocked.map(x => [x.id, x.title, x.autoBlocked.at, x.autoBlocked.steps, blockSent.get(x.id)])]);
+    el.hidden = !team.length && !blocked.length;
     if (el.dataset.key === key) return;
     el.dataset.key = key;
-    const h = document.createElement('div'); h.className = 'tp-h'; h.textContent = tt('teamPermH', { n: team.length });
-    el.replaceChildren(h, ...team.map(x => {
+    const h = document.createElement('div'); h.className = 'tp-h'; h.textContent = tt('teamPermH', { n: team.length + blocked.length });
+    el.replaceChildren(h, ...blocked.map(x => {
+      const item = document.createElement('div'); item.className = 'tp-item';
+      const who = document.createElement('div'); who.className = 'perm-note'; who.textContent = tt('teamBlockNote', { name: x.title || x.label || x.id });
+      const body = document.createElement('div'); body.className = 'report'; renderReport(body, x.autoBlocked.steps.map(st => '- `' + st.replace(/`/g, "'") + '`').join('\n'));
+      const row = document.createElement('div'); row.className = 'perm';
+      const allow = document.createElement('button'); allow.type = 'button'; allow.textContent = tt('teamBlockAllow');
+      const skip = document.createElement('button'); skip.type = 'button'; skip.className = 'ghost'; skip.textContent = tt('teamBlockSkip');
+      const note = document.createElement('span'); note.className = 'perm-note';
+      const done = blockSent.get(x.id);
+      if (done && done.at === x.autoBlocked.at) note.textContent = tt(done.allow ? 'teamBlockSent' : 'teamBlockSkipped');
+      allow.disabled = skip.disabled = !canWrite || !!(done && done.at === x.autoBlocked.at);
+      for (const [b, yes] of [[allow, true], [skip, false]]) b.addEventListener('click', async () => {
+        allow.disabled = skip.disabled = true;
+        const at = x.autoBlocked.at, steps = x.autoBlocked.steps;
+        const ok = !yes || await instruct(x.id, '（使用者在組長那桌按了「允許重跑」）我允許剛才被 auto mode 擋下的' + (steps.length > 1 ? '這幾步' : '這一步') + '，照原樣重跑，其他已經做完的不要重做：\n' + steps.map(st => '- `' + st.replace(/`/g, "'") + '`').join('\n'));
+        if (!ok) { allow.disabled = skip.disabled = false; return; }
+        blockSent.set(x.id, { at, allow: yes });
+        try { await db.doc('desks/' + x.id).update({ autoBlockedFor: at }); } catch (e) { console.warn('block answer failed', e); }
+        fillModal();
+      });
+      row.append(allow, skip, note);
+      item.append(who, body, row);
+      return item;
+    }), ...team.map(x => {
       const item = document.createElement('div'); item.className = 'tp-item';
       const name = x.title || x.label || x.id;
       const who = document.createElement('div'); who.className = 'perm-note'; who.textContent = tt('teamPermNote', { name });
@@ -2494,7 +2555,13 @@
   }
   closeOnBackdrop(modal, closeModal);
   document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !modal.hidden) closeModal(); });
-  mReply.addEventListener('input', () => { if (modalId) drafts[modalId] = mReply.value; const dd = modalId && desks.get(modalId); if (dd) paintPicks(openDecide(dd).decide || ''); });
+  // the draft is kept on every key; the options are repainted once the typing pauses (it parses the whole report)
+  let pickTimer = 0;
+  mReply.addEventListener('input', () => {
+    if (modalId) drafts[modalId] = mReply.value;
+    clearTimeout(pickTimer);
+    pickTimer = setTimeout(() => { const dd = modalId && desks.get(modalId); if (dd) paintPicks(openDecide(dd).decide || ''); }, 200);
+  });
   // the options of the open questions: tap to answer, 全照建議 for every recommended one; the reply box shows the answer
   function paintPicks(decide) {
     const body = document.getElementById('m-decide-body'), recBtn = document.getElementById('m-decide-rec'), leftEl = document.getElementById('m-decide-left');
@@ -3702,6 +3769,20 @@
       row.append(t, who, what); return row;
     }));
   }
+  // The first-run steps, on the empty floor: each ticks itself from what the page can see (the bridge's heartbeat comes
+  // only after the login, since a bridge with no login cannot write here; the setup from meta/config; the first desk).
+  // 2026-12-23: a first start showed only 「橋接 連線中…」, with nothing saying what to run or where to log in.
+  let desksLoaded = false;
+  function renderStart() {
+    if (!db || !desksLoaded || desks.size) return;
+    const up = bridgeSeenAt > 0, setUp = !!officeCfg && officeCfg.setupAt != null;
+    const done = [up, up, up, setUp, false];
+    const keys = ['start1', 'start2', 'start3', 'start4', officeCfg?.edition === 'mac' ? 'start5m' : 'start5c'];
+    const first = done.indexOf(false);
+    const html = '<h3>' + tt('startH') + '</h3><ol>' + keys.map((k, i) => `<li class="${done[i] ? 'done' : i === first ? 'now' : ''}">${tt(k)}</li>`).join('') + '</ol>';
+    if (emptyEl.dataset.start !== html || !emptyEl.querySelector('ol')) { emptyEl.innerHTML = html; emptyEl.dataset.start = html; }
+    emptyEl.classList.add('start');
+  }
   // Bridge liveness: the bridge session writes meta/bridge every ~10 s.
   let bridgeSeenAt = 0;
   let bridgeClash = null;   // meta/bridgeClash: a second bridge standing by, written every ~10 s while it does
@@ -3722,8 +3803,8 @@
     }
     const stale = now() - bridgeSeenAt > 30 * 1000;
     // the header light says the same as the banner, all the time
-    bridgeEl.dataset.state = stale ? 'down' : 'ok';
-    bridgeText.textContent = stale ? tt('bridgeOff') : tt('bridgeOk', { ago: ago(bridgeSeenAt) });
+    bridgeEl.dataset.state = !bridgeSeenAt ? 'wait' : stale ? 'down' : 'ok';
+    bridgeText.textContent = !bridgeSeenAt ? tt('bridgeNever') : stale ? tt('bridgeOff') : tt('bridgeOk', { ago: ago(bridgeSeenAt) });
     bridgeEl.title = bridgeSeenAt ? tt('bridgeTip', { ago: ago(bridgeSeenAt) }) : tt('bridgeNone');
     const clash = !stale && bridgeClash && now() - (bridgeClash.at || 0) < 60 * 1000;
     bannerEl.hidden = !stale && !clash;
@@ -3731,6 +3812,7 @@
       ? tt('bridgeDown', { ago: ago(bridgeSeenAt) })
       : tt('bridgeNone');
     else if (clash) bannerEl.textContent = tt('bridgeClash', { holder: bridgeClash.holder || '?', host: bridgeClash.host || '?' });
+    renderStart();
   }
   setInterval(judgeBridge, 5000);
   window.addEventListener('online', judgeBridge); window.addEventListener('offline', judgeBridge);
@@ -3913,7 +3995,7 @@
     });
     sub(d.collection('desks'), 'desks', snap => {
       desks = new Map(snap.docs.filter(s => s.exists).map((s, i) => [s.id, demoScrub({ id: s.id, ...s.data() }, i)]));
-      rosterDirty = true;
+      rosterDirty = true; desksLoaded = true; renderStart();
     });
     subscribeBoard();
   }
@@ -3925,7 +4007,7 @@
     console.warn(name, e);
     const code = e && e.code || 'unknown';
     if (code === 'revoked' || code === 'not_granted' || code === 'capability_disabled' || code === 'invalid_argument') {
-      emptyEl.hidden = false; emptyEl.textContent = tt('liveBroken', { code }); return;
+      emptyEl.hidden = false; emptyEl.classList.remove('start'); delete emptyEl.dataset.start; emptyEl.textContent = tt('liveBroken', { code }); return;
     }
     if (reconnectTimer) return;
     for (const u of unsubs) { try { u(); } catch (err) {} }
@@ -3938,14 +4020,18 @@
 // Every text box grows with what you type, up to 40% of the window, and scrolls past that. A value the page sets
 // itself (cleared after sending, a draft brought back) fits too; a box not on screen yet fits when it gets focus.
 (() => {
-  const fit = el => {
+  const lens = new WeakMap();
+  const fit = (el, typed) => {
     if (!(el instanceof HTMLTextAreaElement)) return;
+    const len = el.value.length, grew = len >= (lens.get(el) || 0); lens.set(el, len);
     if (!el.offsetParent) { el.style.height = ''; return; }
+    // typing that still fits, or a box already at its tallest: nothing to measure again (resetting the height relays out the window)
+    if (typed && grew && el.style.height && (el.scrollHeight <= el.clientHeight || el.offsetHeight >= Math.max(120, innerHeight * 0.4) - 1)) return;
     el.style.height = 'auto';
     const full = el.scrollHeight + el.offsetHeight - el.clientHeight;
     el.style.height = Math.min(full, Math.max(120, innerHeight * 0.4)) + 'px';
   };
-  document.addEventListener('input', e => fit(e.target));
+  document.addEventListener('input', e => fit(e.target, true));
   document.addEventListener('focusin', e => fit(e.target));
   const v = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
   Object.defineProperty(HTMLTextAreaElement.prototype, 'value', { ...v, set(x) { v.set.call(this, x); fit(this); } });
