@@ -52,7 +52,7 @@
     padding-left: max(16px, env(safe-area-inset-left, 0px));
     padding-right: max(16px, env(safe-area-inset-right, 0px));
     padding-block: 20px 48px;
-    display: grid; grid-template-columns: 260px minmax(0, 1fr) minmax(280px, 380px); grid-template-areas: "head head head" "side main feed"; gap: 16px 24px; align-items: start;
+    display: grid; grid-template-columns: 320px minmax(0, 1fr) minmax(280px, 380px); grid-template-areas: "head head head" "side main feed"; gap: 16px 24px; align-items: start;
     /* three columns: the grid is the viewport, each column scrolls on its own, the page never does */
     box-sizing: border-box; height: 100vh; grid-template-rows: auto minmax(0, 1fr);
   }
@@ -62,7 +62,7 @@
   .main { grid-area: main; display: flex; flex-direction: column; gap: 20px; min-width: 0; align-self: stretch; min-height: 0; overflow-y: auto; }
   .feed { grid-area: feed; display: flex; flex-direction: column; gap: 14px; min-width: 0; align-self: stretch; min-height: 0; overflow-y: auto; }
   /* two columns or one: the page scrolls as usual; the roster sticks beside it */
-  @media (max-width: 1480px) { .wrap { grid-template-columns: 260px minmax(0, 1fr); grid-template-areas: "head head" "side main" "side feed"; height: auto; grid-template-rows: none; } .side { align-self: start; position: sticky; top: 16px; max-height: calc(100vh - 32px); } .main, .feed { align-self: start; overflow: visible; } }
+  @media (max-width: 1480px) { .wrap { grid-template-columns: 320px minmax(0, 1fr); grid-template-areas: "head head" "side main" "side feed"; height: auto; grid-template-rows: none; } .side { align-self: start; position: sticky; top: 16px; max-height: calc(100vh - 32px); } .main, .feed { align-self: start; overflow: visible; } }
   @media (max-width: 860px) { .wrap { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "main" "feed" "side"; } .side { position: static; max-height: none; } }
   .feed > h2 { font-size: .9rem; font-weight: 600; margin: 0; color: var(--muted); display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
   .feed > h2 .meta { margin-left: auto; }

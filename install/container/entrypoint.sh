@@ -49,14 +49,17 @@ office-cron >>"$office/cron.log" 2>&1 &
 
 bridge="cd ${(q)first} && CLAUDE_OFFICE_BRIDGE=1 claude --dangerously-skip-permissions"
 tmux new-session -d -s office -n bridge "$bridge"
+# a bridge started with no login yet waits on Claude Code's first-run screens (theme, login) and stays there after
+# office-setup logs in elsewhere (2026-12-16, on a new Linux host): it is started again once the login is there
+[ -f "$HOME/.claude/.credentials.json" ] || touch "$office/bridge-before-login"
 echo "Session Office is up. Attach with: docker exec -it <container> tmux attach"
 # a light watchdog: the bridge window comes back if it was closed or the bridge ended
-# A bridge started before the first /login has no artifact tools (bridge.json says so): it is
+# A bridge started before the first login (the marker above, or bridge.json saying it has no artifact tools) is
 # started again once, after the login.
 while sleep 60; do
   tmux has-session -t office 2>/dev/null || tmux new-session -d -s office -n bridge "$bridge"
-  if grep -q 'ArtifactData' "$office/bridge.json" 2>/dev/null && [ -f "$HOME/.claude/.credentials.json" ]; then
-    rm -f "$office/bridge.json"
+  if [ -f "$HOME/.claude/.credentials.json" ] && { [ -f "$office/bridge-before-login" ] || grep -q 'ArtifactData' "$office/bridge.json" 2>/dev/null; }; then
+    rm -f "$office/bridge.json" "$office/bridge-before-login"
     tmux kill-window -t office:bridge 2>/dev/null
     tmux has-session -t office 2>/dev/null || tmux new-session -d -s office -n bridge "$bridge"
   fi

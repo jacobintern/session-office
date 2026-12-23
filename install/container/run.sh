@@ -91,7 +91,8 @@ if [ -f "$conf/env" ]; then args+=(--env-file "$conf/env"); fi
 # office-cron reads crontab every minute, so a password or a job changed here applies with no restart
 args+=(-v "$(real "$conf"):$conf:ro" -e OFFICE_CONFIG_DIR="$conf")
 inside+=("$conf")
-if [ "$(uname -s)" != Darwin ] && ! command -v security >/dev/null; then
+# (~/.local/bin is on PATH only in a login shell: a run over plain ssh would not see the link there)
+if [ "$(uname -s)" != Darwin ] && ! command -v security >/dev/null && [ ! -x "$HOME/.local/bin/security" ]; then
   echo "secrets: to keep passwords and tokens for the sessions, link the same security command here:" >&2
   echo "  mkdir -p ~/.local/bin && ln -s $here/security.py ~/.local/bin/security" >&2
   echo "  then: security add-generic-password -s <service> -a <account> -w   (see docs/container-edition.md)" >&2
