@@ -87,7 +87,10 @@ if [ -n "$agent_label" ] && launchctl print "gui/$(id -u)/$agent_label" >/dev/nu
 else
   warn "LaunchAgent not loaded" "install/install.sh loads it; without it, start the bridge yourself"
 fi
-running=$(ps -axo pid=,command= | awk '$2 == "claude" && $3 == "--dangerously-skip-permissions" { print $1 }' | tr '\n' ' ')
+# the same test as bridge-watchdog.sh: CLAUDE_OFFICE_BRIDGE=1 in its environment, or the pid bridge.json names
+bpid=$(plutil -extract pid raw -o - "$office/bridge.json" 2>/dev/null)
+running=$( { ps -axE -o pid=,command= | awk -v dir="$office" '$2 == "claude" && / CLAUDE_OFFICE_BRIDGE=1( |$)/ && (!/ CLAUDE_OFFICE_DIR=/ || index($0, " CLAUDE_OFFICE_DIR=" dir " ") || $NF == "CLAUDE_OFFICE_DIR=" dir) { print $1 }'
+  [ -n "$bpid" ] && ps -o pid=,comm= -p "$bpid" 2>/dev/null | awk '$2 ~ /(^|\/)claude$/ { print $1 }'; } | sort -u | tr '\n' ' ')
 if [ -n "$running" ]; then
   pass "bridge session running (pid ${running% })"
 else

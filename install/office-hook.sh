@@ -44,6 +44,38 @@ for t in e.get("background_tasks") or []:
 if waits:
     print(json.dumps({"decision": "block", "reason": "這則回覆寫成了回報（有「## 要你決定」或「## 待處理」），但 %s 還在做。事情還沒回來前不要回報：把這輪改成一行「在等 %s」就結束，不列要你決定、不列待處理，等都回來再寫一次完整回報。例外：這輪是在回答使用者剛問你的事、剩下的工作要等使用者先回答才能繼續的題目，或你等的是團隊外的事（review、pipeline 這類長時間監看），就照原樣再送一次。這個提醒每輪只出現一次。" % ("、".join(waits), "、".join(waits))}, ensure_ascii=False))
 '
+# A reply written while earlier reports of this desk sit unread on the page is the one the user reads alone (the page
+# folds the rest away): one that points back to an earlier report ("同上一則") leaves its content folded, so it is sent
+# back once to be written whole (2026-12-22: "這一輪的內容同上一則" over four folded reports). $UNREAD is the bridge's
+# list of this desk's unread reports.
+merge_check='
+import json, os, re, sys
+e = json.load(sys.stdin)
+if e.get("stop_hook_active"):
+    sys.exit(0)
+try:
+    unread = json.load(open(os.environ.get("UNREAD", "")))
+except Exception:
+    sys.exit(0)
+if not isinstance(unread, list) or not unread:
+    sys.exit(0)
+msg = re.sub(r"^```[\s\S]*?^```", "", e.get("last_assistant_message") or "", flags=re.M)
+m = re.search(r"(同|如|見|參考|詳見|跟)\s*(上|前)\s*(一|面|述)?\s*(則|份|篇|個回報|輪的?回報|次的?回報)|內容同上|同上[。，,.]|\bsame as (the |my )?(last|previous|earlier) (one|report|reply)\b|\bsee (the |my )?(previous|last|earlier) (report|reply)\b|\bas (reported|said) (above|earlier|before)\b", msg, re.I)
+if not m:
+    sys.exit(0)
+print(json.dumps({"decision": "block", "reason": "使用者還有 %d 則你的回報沒看（頁面把它們收起來，只完整顯示這則），這則卻寫了「%s」，指回舊回報。把這則改寫成完整的一份現況：還有用的結果、在等誰、還沒回答的題目（放在 ## 要你決定，連同選項）都寫進來，被推翻的不要寫，不要指回任何一則舊回報。這個提醒每輪只出現一次。" % (len(unread), m.group(0).strip())}, ensure_ascii=False))
+'
+# the answer to 允許: allow, plus the rules the prompt offered as "don't ask again" (rules and folders only, never a
+# change of mode); a prompt that offers none (an ask rule, auto mode's block put to the person) is allowed this once
+always_allow='
+import json, sys
+e = json.load(sys.stdin)
+keep = [s for s in (e.get("permission_suggestions") or []) if isinstance(s, dict) and s.get("type") in ("addRules", "addDirectories") and s.get("behavior", "allow") == "allow"]
+d = {"behavior": "allow"}
+if keep:
+    d["updatedPermissions"] = keep
+print(json.dumps({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": d}}, ensure_ascii=False))
+'
 case "$1" in
   stop)
     zmodload zsh/datetime
@@ -52,7 +84,9 @@ case "$1" in
     # A report written while the session's own background work still runs is not the last word: send it back once
     # to end with one line on what it waits for; the work's notification brings it back. Members are not checked
     # here: a lead sent back would wait on their message however long they take (the mod holds its desk 3 minutes).
-    print -r -- "$input" | python3 -I -c "$hold_check" 2>/dev/null
+    out=$(print -r -- "$input" | python3 -I -c "$hold_check" 2>/dev/null)
+    [ -n "$out" ] || out=$(print -r -- "$input" | UNREAD="${dir:h}/unread/$sid.json" python3 -I -c "$merge_check" 2>/dev/null)
+    [ -n "$out" ] && print -r -- "$out"
     ;;
   permission)
     mkdir -p "$dir"
@@ -67,7 +101,8 @@ case "$1" in
         rm -f "$answer"
         print -r -- "$started" > "$dir/answered-$sid"   # the mod sends the desk back to work now, not when the call ends
         case "$behavior" in
-          allow) print -r -- '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}' ;;
+          # 允許 on the page is the terminal's "don't ask again": the rules the prompt offers are saved with the allow
+          allow) print -r -- "$input" | python3 -I -c "$always_allow" 2>/dev/null || print -r -- '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}' ;;
           deny) print -r -- '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"The user denied this in Session Office."}}}' ;;
         esac
         exit 0

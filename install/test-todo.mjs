@@ -10,8 +10,9 @@ import { fileURLToPath } from 'node:url'
 const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'mod', 'hooks', 'register.tsx'), 'utf8')
 const from = src.indexOf('const TODO_LINE_RE'), fn = src.indexOf('function todoCheck'), to = src.indexOf('\n}\n', fn) + 3
 const body = src.slice(from, to).split('\n').filter(l => !/^const todo(Snap|Drift)?Path\b/.test(l) && !/^\s*(async function|if \(todoBefore|const saved|try \{ const v|await \$|todoBefore = next)/.test(l)).join('\n')
+const keyRe = src.slice(src.indexOf('const ISSUE_KEY_RE'), src.indexOf('\n', src.indexOf('const ISSUE_KEY_RE')) + 1)
 const dir = mkdtempSync(join(tmpdir(), 'todo-check-'))
-writeFileSync(join(dir, 'todo.mts'), `const TODO_DONE = () => '✓ 做完：'; const TODO_TAG = (k: string) => ({ you: '〔等你〕', me: '〔我〕', no: '〔不做〕' } as Record<string, string>)[k]; const TODO_AT_COMPUTER = () => '〔等你・電腦〕'\n${body}\nexport { todoCheck }\n`)
+writeFileSync(join(dir, 'todo.mts'), `const TODO_DONE = () => '✓ 做完：'; const TODO_TAG = (k: string) => ({ you: '〔等你〕', me: '〔我〕', no: '〔不做〕' } as Record<string, string>)[k]; const TODO_AT_COMPUTER = () => '〔等你・電腦〕'\n${keyRe}${body}\nexport { todoCheck }\n`)
 const { todoCheck } = await import(join(dir, 'todo.mts'))
 
 let fail = 0
@@ -63,5 +64,20 @@ r = todoCheck(leadAfter, leadAfter, '待處理\n其餘 2 條沒變', F)
 ok('成員或一般桌的〔我〕不提醒', r === '', r)
 r = todoCheck(['- 〔等你〕 跟 CM 排 release'], ['- 〔等你〕 跟 CM 排 release'], '待處理\n其餘 1 條沒變', F, true)
 ok('組長只有〔等你〕不提醒', r === '', r)
+
+// 票號還在、開頭換了說法：同一條（2026-12-15 一桌一天被判 9 次）
+const keyFile = ['- 〔等你〕 ABC-4088 單號撞號空轉：已合併；已上測試站等 QA', '- 〔等你〕 ABC-2567 流水多算：等客服回覆']
+r = todoCheck(keyFile, keyFile, '## 待處理\n- 〔等你〕 ABC-4088：已上測試站，等 QA\n- 其餘 1 條沒變。', F)
+ok('票號相同、開頭改寫仍算有列到', r === '', r)
+r = todoCheck(keyFile, [keyFile[1]], '## 待處理\n- 其餘 1 條沒變。', F)
+ok('有票號的那條真的被刪掉還是抓到', r.includes('ABC-4088'), r)
+r = todoCheck(['- 〔我〕 ABC-1 改 A', '- 〔我〕 ABC-1 改 B'], ['- 〔我〕 ABC-1 改 A'], '## 待處理\n- 其餘 1 條沒變。', F)
+ok('同票號兩條刪一條還是抓到', r.includes('改 B'), r)
+
+r = todoCheck(['- 〔我〕 ABC-123：實作中', '- 〔等你〕 ABC-123：等 QA'], ['- 〔我〕 ABC-123：實作中', '- 〔等你〕 ABC-123：安排 release'], '## 待處理\n- 〔等你〕 ABC-123：安排 release\n- 其餘 1 條沒變。', F)
+ok('同票號兩條時不靠票號配對，刪掉的那條抓得到', r.includes('等 QA'), r)
+
+r = todoCheck(['- 〔我〕 處理 ABC-1 與 DEF-2 的問題'], ['- 〔我〕 DEF-2：等待 QA'], '## 待處理\n- 〔我〕 DEF-2：等待 QA\n- 其餘 0 條沒變。', F)
+ok('一條有兩個票號，用第二個也配得上', r === '', r)
 
 process.exit(fail)

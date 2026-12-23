@@ -32,13 +32,22 @@ session ─(office mod)→ ~/.claude/office/desks/<id>.json
   artifact-data consent cannot be pre-approved otherwise), so **never type work
   into the bridge tab**. The light in the page's header shows when it last
   synced, and turns red when it is down; when it is your own network that is
-  down, it says so instead, and the page reconnects by itself.
+  down, it says so instead, and the page reconnects by itself. The bridge does
+  what the page's database asks (open a session in a folder, pass an
+  instruction on, answer a permission dialog) without asking who wrote it:
+  **anyone who can write to the page's data can run work on your Mac**, so
+  never give anyone else write access to the page.
 - **page/** — the artifact page itself.
 - **install/** — the watchdog that keeps the bridge running, its LaunchAgent, and
   `office-hook.sh`: two hooks the installer adds to `~/.claude/settings.json`
   (a backup is kept next to it) that tell the page when a session waits on a
   permission dialog, and what background work is still running when a turn
   ends; a mod's own hook on those events can be cut off by other plugins.
+  A member's permission dialog also shows on its lead's desk, so you can allow
+  it there. A command auto mode blocks has no dialog for the page to answer;
+  to approve such commands from the page, add them as `ask` rules in your
+  settings (for example `"permissions": {"ask": ["Bash(gh pr merge:*)"]}`):
+  auto mode then asks before its own check, as a dialog the page can answer.
 
 ## User manual
 
@@ -264,9 +273,12 @@ member limit (3 by default), and you get a **lead** session:
   the roster: how far it is, where it is stuck, the questions waiting on you,
   and the to-dos only you can do at the computer.
 - The lead keeps its decisions and members' proven findings in the project's
-  handoff file (`~/.claude/office/handoffs/<project>.md`). It is told when its
-  own conversation passes 70% of its window, and when a member's passes 60%, so
-  the work moves to a fresh session before it gets slow and costly.
+  handoff file (`~/.claude/office/handoffs/<project>.md`). When its own
+  conversation passes 300k tokens (or 80% of a smaller window) it brings that file up to date and hands
+  the team to a fresh lead of the same name by itself (the `handover` tool): the
+  new lead carries on with the approved plan, takes over the to-do list and
+  closes the old one. When a member's passes 300k tokens (or 60%), the lead has the member hand
+  over the same way.
 - 收尾 (wrap up) in the overview asks the lead to take stock, hand off what is
   left, run a retrospective and dismiss the members.
 

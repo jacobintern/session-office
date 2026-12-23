@@ -20,9 +20,9 @@ session ─(office mod)→ ~/.claude/office/desks/<id>.json
 ```
 
 - **mod/**：Claude Code 的 mod。每個 session 把自己的桌卡寫成本機檔案；工作中的 session 不會呼叫任何工具，所以你用什麼權限模式都不受影響。
-- **bridge**：用 `CLAUDE_OFFICE_BRIDGE=1` 啟動的一個 session，負責把桌卡同步進頁面的資料庫，再把頁面上下的指令寫回檔案給各 session。它以 `--dangerously-skip-permissions` 執行（寫入 artifact 資料的同意沒有其他方式能預先允許），所以**不要在 bridge 分頁裡交辦任何工作**。頁面右上角的燈號顯示它最後一次同步的時間，斷線時會轉紅；斷的是你自己的網路時會直接寫明，網路回來頁面會自己接上。
+- **bridge**：用 `CLAUDE_OFFICE_BRIDGE=1` 啟動的一個 session，負責把桌卡同步進頁面的資料庫，再把頁面上下的指令寫回檔案給各 session。它以 `--dangerously-skip-permissions` 執行（寫入 artifact 資料的同意沒有其他方式能預先允許），所以**不要在 bridge 分頁裡交辦任何工作**。頁面右上角的燈號顯示它最後一次同步的時間，斷線時會轉紅；斷的是你自己的網路時會直接寫明，網路回來頁面會自己接上。bridge 照頁面資料庫的內容做事（在某個資料夾開 session、轉交指令、回答權限視窗），不會檢查是誰寫的：**能寫入頁面資料的人，就能在你的 Mac 上執行工作**，所以不要把頁面的寫入權給任何人。
 - **page/**：artifact 頁面本身。
-- **install/**：讓 bridge 保持運作的 watchdog、它的 LaunchAgent，以及 `office-hook.sh`：安裝程式會把兩個 hook 加進 `~/.claude/settings.json`（旁邊留一份備份），在 session 等權限確認時通知頁面，以及回合結束時告訴頁面還有哪些背景工作在跑；mod 自己的這種 hook 可能被其他外掛擋掉。
+- **install/**：讓 bridge 保持運作的 watchdog、它的 LaunchAgent，以及 `office-hook.sh`：安裝程式會把兩個 hook 加進 `~/.claude/settings.json`（旁邊留一份備份），在 session 等權限確認時通知頁面，以及回合結束時告訴頁面還有哪些背景工作在跑；mod 自己的這種 hook 可能被其他外掛擋掉。成員的權限確認也會出現在它組長的桌卡上，你在那裡按允許即可。被 auto mode 擋下的指令沒有權限視窗，頁面回答不了；想在頁面核准這類指令，把它們加進設定的 `ask` 規則（例如 `"permissions": {"ask": ["Bash(gh pr merge:*)"]}`），auto mode 就會在自己的檢查之前先跳出頁面回答得了的權限視窗。
 
 ## 使用手冊
 
@@ -192,7 +192,7 @@ session ─(office mod)→ ~/.claude/office/desks/<id>.json
 - 組長先規劃（任務、範圍、順序、哪些自己決定），你核准計畫前不找人。核准後用 `hire` 工具開**成員**，派工單寫明定位（實作、驗收、查證）、範圍和完成條件；做的人不驗收自己做的。
 - 你只跟組長講話。成員寫在自己回報裡的問題會轉給組長；組長在題號那行結尾標 `→ 成員桌名` 的題目，你的回答會直接送進那位成員的 session，算你本人的話。
 - 每個專案有任務清單（`task` 工具），名單上方的專案總覽一列一個專案：完成幾件、卡在哪、等你回的題目，以及只有你在電腦前才能做的事。
-- 組長把拍板的事和查證結論寫進專案的交接檔（`~/.claude/office/handoffs/<專案>.md`）。組長自己的對話用到 70%、成員用到 60% 時會收到提醒，在變慢變貴之前換新 session 接手。
+- 組長把拍板的事和查證結論寫進專案的交接檔（`~/.claude/office/handoffs/<專案>.md`）。組長自己的對話超過 30 萬 token（視窗較小時是 80%）時，會先更新交接檔，再自己開一位同名的接班組長（`handover` 工具）：接班組長照已核准的計畫接著做、接手待辦，並關掉舊組長，不用你動手。成員超過 30 萬 token（或 60%）時，組長會請它寫交接、換新成員接手。
 - 專案總覽的「收尾」請組長盤點、把沒做完的寫進交接、跑回顧、解散成員。
 
 ## 匯報格式

@@ -56,9 +56,9 @@ A second office keeps test desks off the page in use: its own folder with a
 `config.json` whose `officeUrl` is another published copy of the page. Start its
 bridge and desks with `CLAUDE_OFFICE_DIR=<folder> OFFICE_HOOK_DIR=<folder>/hook
 CLAUDE_CODE_PLUGIN_DIRS=<repo>/mod` (the bridge also `CLAUDE_OFFICE_BRIDGE=1`), in a
-folder already trusted. Start the bridge with `--permission-mode bypassPermissions`,
-not `--dangerously-skip-permissions`: the watchdog takes any process started with
-the latter for the live bridge and ends it as stuck. These sessions load the
+folder already trusted. The watchdog takes a claude process for the live bridge by
+`CLAUDE_OFFICE_BRIDGE=1` in its environment, unless its `CLAUDE_OFFICE_DIR` names
+another folder, so a test bridge keeps that variable set. These sessions load the
 repository's `mod/`, so a save here reloads them, and only them.
 `install/test-office.py` drives one idle desk of a test office through the flows that
 break most often (answers, pause, reloads, background work) and checks its desk file.
