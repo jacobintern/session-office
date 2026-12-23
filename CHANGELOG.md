@@ -193,6 +193,8 @@ under **Unreleased**.
 
 ### Fixed
 
+- Container, first start: the bridge is restarted after the login only once office-setup is over. It used to restart as soon as the credentials were written, before Claude Code asked about bypass mode, so the new bridge asked again and waited there. The login session office-setup opens no longer takes a desk (`CLAUDE_OFFICE_OFF=1`), so it does not tick the page's first-session step.
+
 - The office moved to another computer or a container keeps its to-dos: the first bridge on a computer with no to-do files writes every desk's to-do file back from the page's copy (a computer that has any is left as it is, since a file gone there was removed on purpose). Before, a session there saw none of its desk's to-dos, and a lead taking over or a conversation carried on copied nothing.
 
 - A member's allow is asked in one place: the lead's desk. A step the
@@ -296,6 +298,8 @@ under **Unreleased**.
   limit changed on the page) wins over `CLAUDE_OFFICE_LEAD` / `CLAUDE_OFFICE_CAP`.
 
 ### Added
+
+- Container, first start: a setup helper. Once the bridge is up on a new office, it opens a desk, 設定小幫手 / Setup helper, that takes you through the rest of the setup on the page, one part at a time: the folders (and which are mounted), Codex (its link and code on the page), Jira (site and email on the page, the token only in a terminal), your rules, skills and memory from another computer, and the passwords skills read. `office-setup` on the first start now asks only for the Claude login (`office-setup jira` / `codex` still work).
 
 - Getting started on the empty office floor: until the first session sits down, the page lists the steps (download, start with `run.sh` or `install.sh`, the Claude login, the feature setup, the first session), and ticks each one itself as the bridge comes up, the setup is saved and a desk appears. The header says the bridge is not connected yet, not that it is down, until it first connects.
 

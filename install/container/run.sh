@@ -43,7 +43,8 @@ elif [ ! -s "$list" ]; then real "$PWD" > "$list"; fi
 folders=()
 while IFS= read -r f; do [ -n "$f" ] && folders+=("$f"); done < "$list"
 
-args=(-e HOME="$HOME" -w "${folders[0]}" -v "$name-home:$HOME" -v "$repo:/opt/session-office")
+# the container's own name, for the commands the setup helper gives (docker exec -it <name> …)
+args=(-e HOME="$HOME" -e OFFICE_CONTAINER_NAME="$name" -w "${folders[0]}" -v "$name-home:$HOME" -v "$repo:/opt/session-office")
 for f in "${folders[@]}"; do args+=(-v "$f:$f"); done
 # ~/.claude/projects read-write: each project's memory is kept there under its path, which is the same path here, so
 # sessions find and update the memory they have on this computer (their conversations land there too, as on this computer)

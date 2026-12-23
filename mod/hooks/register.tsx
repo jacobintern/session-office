@@ -17,6 +17,8 @@ type OfficeConfig = {
   language?: 'zh-TW' | 'en'
   /** when the page's first-run setup was last applied; null: not yet (the page shows it). Absent: a config from before it, set up by hand. */
   setupAt?: number | null
+  /** when the bridge opened the setup helper's desk (the container's first start); absent: not yet */
+  helperAt?: number | null
 }
 let cfg: OfficeConfig = {}
 let OFFICE_URL = ''
@@ -2156,6 +2158,7 @@ async function heartbeat($: EngineInterface) {
   await reloadConfigIfChanged($)
   await putMeta($, 'bridge', { seenAt: Date.now(), sessionId: await $.session.id(), bridgeId, host: bridgeHost, since: bridgeSince })
   await applySetup($)
+  await openSetupHelper($)
   // what the page needs from the config (never the Jira email or token); setupAt null opens the page's first-run setup
   const pub = JSON.stringify({ setupAt: 'setupAt' in cfg ? cfg.setupAt ?? null : 1, edition: terminal === 'tmux' ? 'container' : 'mac', language: cfg.language ?? 'zh-TW', jiraSite: cfg.jira?.site ?? null, codex: cfg.codex !== false, tutor: cfg.tutor !== false, analyst: cfg.analyst !== false, city: cfg.city ?? null, newSessionDirs: (cfg.newSessionDirs ?? []).map(d => d.replace(/^~(?=\/|$)/, home)) })
   if (pub !== configPublished && (await putMeta($, 'config', JSON.parse(pub)))) configPublished = pub
@@ -2169,6 +2172,34 @@ let configPublished = '', langCopied = ''
 // The page's setup (first run, or 設定 later) writes meta/setup; the bridge copies the optional features from it into
 // config.json. Only these keys: the officeUrl and the Jira email and token never come from the page.
 const SETUP_KEYS = ['codex', 'tutor', 'analyst', 'language', 'city', 'newSessionDirs'] as const
+// The container's first start: once the bridge is up (so the Claude login is done), a desk of its own takes the person
+// through the rest of the setup on the page, a question at a time: the folders, Codex, Jira, the rules and skills from
+// another computer. office-setup in the terminal keeps only the login. Once per office (helperAt in config.json), and
+// only on a new one: an office set up before (setupAt not null) gets none.
+// 2026-12-23: a first start on a Linux host asked Jira and Codex in the terminal and left a folder that was not mounted
+// in the page's setup, with nothing to say so; the user asked for a session that helps with the setup instead.
+const HELPER_TITLE = () => (cfg.language === 'en' ? 'Setup helper' : '設定小幫手')
+const HELPER_TASK = () => cfg.language === 'en'
+  ? 'You are this Session Office\'s setup helper. Read /opt/session-office/install/container/setup-helper.md and take the person through the rest of the setup as it says.'
+  : '你是這個 Session Office 的設定小幫手。讀 /opt/session-office/install/container/setup-helper.md，照裡面寫的帶使用者把剩下的設定做完。'
+let helperChecked = false
+async function openSetupHelper($: EngineInterface) {
+  if (helperChecked || terminal !== 'tmux') return
+  const path = `${officeDir}/config.json`
+  let raw: string, file: OfficeConfig & Record<string, unknown>
+  try { raw = await $.fs.read(path); file = JSON.parse(raw) } catch { return }
+  helperChecked = true
+  if (file.helperAt || file.setupAt !== null) return
+  const cwd = (file as { bridgeCwd?: string }).bridgeCwd || file.newSessionDirs?.[0]
+  if (!cwd) return
+  file.helperAt = Date.now()
+  if ((await $.fs.read(path).catch(() => raw)) !== raw) { helperChecked = false; return }
+  await $.fs.write(path, JSON.stringify(file, null, 2) + '\n')
+  const failed = await openTab($, `cd ${shellQuote(cwd)} && CLAUDE_OFFICE_TITLE=${shellQuote(HELPER_TITLE())} claude ${shellQuote(HELPER_TASK())}` + TAB_EXIT, HELPER_TITLE())
+  logEvent($, 'setupHelper', { failed: failed || null })
+  if (failed) report($, `setup helper not opened: ${failed}`)
+}
+
 async function applySetup($: EngineInterface) {
   const doc = docsIn(await adCall($, { action: 'get', url: OFFICE_URL, collection: 'meta', doc_id: 'setup' }))[0]
   const at = Number(doc?.data?.at)
@@ -3168,6 +3199,9 @@ export const register: Register = on => {
     const sessionId = await $.session.id()
     isBridge = (await $.env.get('CLAUDE_OFFICE_BRIDGE')) === '1' || (await $.store.get(storeKey('bridgeSessionId'))) === sessionId
     if (!e.isInteractive && (await $.env.get('CLAUDE_OFFICE_HEADLESS')) !== '1') { eventsReady = true; return started }
+    // a session that is not a colleague, such as the login office-setup opens: it takes no desk (2026-12-23: the login sat
+    // down as the office's first desk, so the page's getting-started steps ticked 開第一個 session before any was opened)
+    if ((await $.env.get('CLAUDE_OFFICE_OFF')) === '1') { eventsReady = true; return started }
     await $.command.register({ name: 'office', description: 'Session Office: link, this desk, `name <text>`, `project <name>`, `doctor`, `bridge`' })
 
     loadStep = 'desk'

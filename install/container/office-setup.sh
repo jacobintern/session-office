@@ -25,7 +25,7 @@ setup_claude() {
   # and the bridge starts with nothing left to ask
   local first; first=$(printf '%s\n' "${OFFICE_FOLDERS:-$HOME}" | head -1)
   if yes_no "Log in now? (Claude Code opens in $first: answer its questions, log in, then type /exit)"; then
-    (cd "$first" && claude --dangerously-skip-permissions)
+    (cd "$first" && CLAUDE_OFFICE_OFF=1 claude --dangerously-skip-permissions)
     if [ -s "$HOME/.claude/.credentials.json" ]; then echo "Logged in; the bridge restarts on its own within a minute."
     else echo "Still not logged in: run office-setup claude again."; fi
   fi
@@ -85,7 +85,13 @@ case ${1:-all} in
   claude) setup_claude ;;
   jira) setup_jira ;;
   codex) setup_codex ;;
-  all) setup_claude; echo; setup_jira; echo; setup_codex ;;
+  # the first start: only the login here; the rest (folders, Codex, Jira, rules and skills from another computer) is
+  # done on the page with the setup helper, a desk the bridge opens once it is up (2026-12-23)
+  all) setup_claude
+    echo
+    echo "The rest of the setup (folders, Codex, Jira, your rules and skills from another computer) is done on the page:"
+    echo "once the bridge is up, a desk called 設定小幫手 / Setup helper walks in. Open it and answer its questions."
+    echo "Any time later: office-setup jira, office-setup codex, office-setup claude" ;;
   *) echo "Usage: office-setup [claude|jira|codex]"; exit 2 ;;
 esac
 touch "$office/setup-ran"
