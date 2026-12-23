@@ -789,7 +789,10 @@
     retryAt[d.id] = d.perm.at; rosterDirty = true;
     if (!(await instruct(d.id, '/office retry'))) { delete retryAt[d.id]; rosterDirty = true; }
   }
-  const isWaiting = d => d.state === 'reporting' && !(d.ackAt && d.ackAt >= (d.reportedAt || 0));
+  // a permission you answered on the page: the desk goes back to its seat to carry on while the answer reaches it
+  // (2026-12-23: after 允許 it stood in front of you until the session picked the answer up)
+  const permSent = d => d.blocked === 'permission' && !!d.perm && d.permFor === d.perm.at;
+  const isWaiting = d => d.state === 'reporting' && !(d.ackAt && d.ackAt >= (d.reportedAt || 0)) && !permSent(d);
   // 稍後處理: you sent a desk with open questions back to its seat; it queues again once it reports something new
   // reports to you that you have not seen: a report counts as read once its desk window showed it to you
   // (a reply that went only to a teammate does not count)
@@ -818,7 +821,7 @@
   const projectColor = name => PROJECT_COLORS[hash(name) % PROJECT_COLORS.length];
   // a reply the session has not started yet counts as work from when it was sent, not from the state before it
   const workingSince = d => d.state !== 'working' && isPending(d) ? d.instructionAt : d.stateAt;
-  const effState = d => liveness(d) !== 'live' ? 'idle' : isSwitching(d) ? 'idle' : isWaiting(d) ? 'reporting' : (d.state === 'working' || isPending(d) ? 'working' : 'idle');
+  const effState = d => liveness(d) !== 'live' ? 'idle' : isSwitching(d) ? 'idle' : isWaiting(d) ? 'reporting' : (d.state === 'working' || isPending(d) || permSent(d) ? 'working' : 'idle');
   const STATE_TEXT = { working: tt('working'), reporting: tt('reporting'), idle: tt('idle') };
 
   // ---- layout -------------------------------------------------------------
@@ -919,7 +922,7 @@
     const stillAsking = d => !!(d.asked && !d.bg && d.state !== 'working' && !(d.ackAt >= d.asked.at));
     // a report settles a moment after the turn ends (the mod checks for background work 1.5 s later): no walk out and straight back
     const settled = d => !d.reportedAt || now() - d.reportedAt > 3000;
-    const isQueued = s => ((isWaiting(s.d) && settled(s.d)) || s.d.blocked || stillAsking(s.d)) && liveness(s.d) === 'live';
+    const isQueued = s => ((isWaiting(s.d) && settled(s.d)) || (s.d.blocked && !permSent(s.d)) || stillAsking(s.d)) && liveness(s.d) === 'live';
     const joining = L.slots.filter(s => isQueued(s) && actors.get(s.d.id)?.queueNo === undefined).sort((a, b) => (a.d.reportedAt || 0) - (b.d.reportedAt || 0));
     for (const s of joining) { let a = actors.get(s.d.id); if (!a) { a = { x: s.seatX, y: s.seatY, path: [], facing: 1, step: 0 }; actors.set(s.d.id, a); } a.queueNo = ++queueSeq; }
     for (const s of L.slots) if (!isQueued(s)) { const a = actors.get(s.d.id); if (a) delete a.queueNo; }
@@ -1886,7 +1889,7 @@
     const groups = { waiting: [], switching: [], working: [], idle: [], gone: [] };
     for (const d of L.list) {
       const st = effState(d);
-      groups[liveness(d) !== 'live' ? 'gone' : isSwitching(d) ? 'switching' : (isWaiting(d) || d.blocked) ? 'waiting' : st === 'working' ? 'working' : 'idle'].push(d);
+      groups[liveness(d) !== 'live' ? 'gone' : isSwitching(d) ? 'switching' : (isWaiting(d) || (d.blocked && !permSent(d))) ? 'waiting' : st === 'working' ? 'working' : 'idle'].push(d);
     }
     groups.waiting.sort((a, b) => (a.reportedAt || 0) - (b.reportedAt || 0));
     const titles = { waiting: tt('waitingYou'), switching: tt('switchGroup'), working: tt('working'), idle: tt('idle'), gone: tt('gone') };
@@ -1946,7 +1949,7 @@
     phoneEl.hidden = false;
     const live = L.list.filter(d => liveness(d) === 'live');
     const groups = { waiting: [], working: [], idle: [] };
-    for (const d of live) groups[(isWaiting(d) || d.blocked) ? 'waiting' : effState(d) === 'working' ? 'working' : 'idle'].push(d);
+    for (const d of live) groups[(isWaiting(d) || (d.blocked && !permSent(d))) ? 'waiting' : effState(d) === 'working' ? 'working' : 'idle'].push(d);
     groups.waiting.sort((a, b) => (a.reportedAt || 0) - (b.reportedAt || 0));
     // rebuilt only when something it shows changed (the time labels every 5 s are cheap; the cards are not)
     const lim = accountLimits() || [];

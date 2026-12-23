@@ -24,6 +24,8 @@ under **Unreleased**.
   your Mac.
 
 ### Changed
+- A desk whose permission you answered on the page goes back to its seat at
+  once, instead of standing in front of you until the session picks the answer up;
 - Desks sit in two columns of pods at most, spread over the floor with an aisle between them, and further pods go downwards; a wide screen used to put three or more pods side by side.
 
 - The options under 要你決定 can be tapped: a tap writes "1. a" into the reply
