@@ -39,7 +39,10 @@ under **Unreleased**.
   `office-setup` then asks only what is left of the bridge's questions,
   trusting its folder and (if not accepted yet) bypass permissions, and starts
   the bridge again afterwards.
-- The page's getting-started steps follow the new install.
+- The page's getting-started steps follow the new install, and go once the
+  office is installed (bridge up, settings saved): the floor then says only
+  that no session has come in yet. The page credits its characters as its
+  own or made from Pipoya's pack.
 - `install/install.sh` takes the page URL from `OFFICE_URL`.
 - A desk whose permission you answered on the page goes back to its seat at
   once, instead of standing in front of you until the session picks the answer up;

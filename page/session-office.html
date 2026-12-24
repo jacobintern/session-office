@@ -462,7 +462,7 @@
   <aside class="side">
     <div class="roster" id="roster"></div>
     <div class="requests" id="requests"></div>
-  <p class="help" id="help">每個 session 由 <code>office</code> mod 自動把桌卡寫到本機，再由一個橋接視窗同步進來，所以要有橋接視窗開著才會更新。桌牌預設是那個 session 的第一句任務，在視窗裡打 <code>/office name 名字</code> 可以改。桌卡超過 2 分鐘沒更新會標成離線，30 分鐘後從辦公室移除。角色圖來自 <a href="https://pipoya.itch.io/pipoya-free-rpg-character-sprites-32x32">Pipoya</a>。</p>
+  <p class="help" id="help">每個 session 由 <code>office</code> mod 自動把桌卡寫到本機，再由一個橋接視窗同步進來，所以要有橋接視窗開著才會更新。桌牌預設是那個 session 的第一句任務，在視窗裡打 <code>/office name 名字</code> 可以改。桌卡超過 2 分鐘沒更新會標成離線，30 分鐘後從辦公室移除。角色圖是 Session Office 內建的，或你用 <a href="https://pipoya.itch.io/pipoya-free-rpg-character-sprites-32x32">Pipoya</a> 素材包做的。</p>
   </aside>
 
   <main class="main">
@@ -662,7 +662,7 @@
     zh: {
       sub: '每個 Claude Code session 一張桌子。做完一輪的同事會走到你桌前匯報；點他或泡泡看全文，回覆或按「收到」他就回座位。',
       online: '在線', waitingN: '待匯報', spawnBtn: '＋ 新開 session', langBtn: 'EN', langTitle: 'Switch to English',
-      help: '每個 session 由 <code>office</code> mod 自動把桌卡寫到本機，再由一個橋接視窗同步進來，所以要有橋接視窗開著才會更新。桌牌預設是那個 session 的第一句任務，在視窗裡打 <code>/office name 名字</code> 可以改。桌卡超過 2 分鐘沒更新會標成離線，30 分鐘後從辦公室移除。角色圖來自 <a href="https://pipoya.itch.io/pipoya-free-rpg-character-sprites-32x32">Pipoya</a>。',
+      help: '每個 session 由 <code>office</code> mod 自動把桌卡寫到本機，再由一個橋接視窗同步進來，所以要有橋接視窗開著才會更新。桌牌預設是那個 session 的第一句任務，在視窗裡打 <code>/office name 名字</code> 可以改。桌卡超過 2 分鐘沒更新會標成離線，30 分鐘後從辦公室移除。角色圖是 Session Office 內建的，或你用 <a href="https://pipoya.itch.io/pipoya-free-rpg-character-sprites-32x32">Pipoya</a> 素材包做的。',
       canvasAria: '辦公室平面圖，每張桌子是一個 session', more: '點開看全文、回覆', connecting: '正在連線資料庫…', close: '關閉',
       decide: '要你決定', decideRec: '全照建議', decidePickLeft: '第 {n} 題還沒選', decideOlder: '要你決定（{ago}問的，還沒回）', decideLeft: '要你決定（還沒回的題目）', decideN: '要你決定（{n} 件）',
       replyPh: '回覆或下一步…（Enter 送出，Shift+Enter 換行，截圖可直接貼上）', taskPh: '給它一個任務…（Enter 送出，Shift+Enter 換行，截圖可直接貼上）', send: '送出', sending: '傳送中…',
@@ -717,7 +717,7 @@
     en: {
       sub: 'One desk per Claude Code session. When one finishes a turn it walks over to your desk to report; click it or its bubble for the full text, and reply or press “Got it” to send it back to its desk.',
       online: 'Online', waitingN: 'Reporting', spawnBtn: '+ New session', langBtn: '中', langTitle: '切換成中文',
-      help: 'Each session’s <code>office</code> mod writes its desk card to this machine, and one bridge session syncs the cards in, so the office only updates while the bridge is running. A desk is named after the session’s first task; type <code>/office name &lt;name&gt;</code> in it to rename. A card not updated for 2 minutes shows as offline, and leaves the office after 30. Characters by <a href="https://pipoya.itch.io/pipoya-free-rpg-character-sprites-32x32">Pipoya</a>.',
+      help: 'Each session’s <code>office</code> mod writes its desk card to this machine, and one bridge session syncs the cards in, so the office only updates while the bridge is running. A desk is named after the session’s first task; type <code>/office name &lt;name&gt;</code> in it to rename. A card not updated for 2 minutes shows as offline, and leaves the office after 30. Characters: Session Office’s own, or made from <a href="https://pipoya.itch.io/pipoya-free-rpg-character-sprites-32x32">Pipoya</a>’s pack.',
       canvasAria: 'Office floor plan, one desk per session', more: 'Open for the full report and reply', connecting: 'Connecting to the database…', close: 'Close',
       decide: 'Decisions for you', decideRec: 'Take all recommended', decidePickLeft: 'Not picked yet: {n}', decideOlder: 'Decisions for you (asked {ago}, not answered yet)', decideLeft: 'Decisions for you (the ones not answered yet)', decideN: 'Decisions for you ({n})',
       replyPh: 'Reply or next step… (Enter to send, Shift+Enter for a new line, paste screenshots)', taskPh: 'Give it a task… (Enter to send, Shift+Enter for a new line, paste screenshots)', send: 'Send', sending: 'Sending…',
@@ -3775,6 +3775,12 @@
   function renderStart() {
     if (!db || !desksLoaded || desks.size) return;
     const up = bridgeSeenAt > 0, setUp = !!officeCfg && officeCfg.setupAt != null;
+    // installed (bridge up, settings saved): the steps go, and the floor says only that no session has come in yet
+    // (2026-12-24: the user read the card still showing then as the setup coming back)
+    if (up && setUp) {
+      if (emptyEl.classList.contains('start')) { emptyEl.classList.remove('start'); delete emptyEl.dataset.start; emptyEl.innerHTML = tt('noSessions'); }
+      return;
+    }
     const done = [up, up, setUp, false];
     const keys = ['start1', 'start2', 'start3', officeCfg?.edition === 'mac' ? 'start5m' : 'start5c'];
     const first = done.indexOf(false);
