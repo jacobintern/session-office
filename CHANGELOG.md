@@ -331,6 +331,16 @@ under **Unreleased**.
 
 ### Added
 
+- A tool check: the bridge checks Codex (logged in?) and Jira (site, email and
+  token there?) when it starts and every 10 minutes; the page's Settings shows
+  each as working or what to do, and `office-setup check` (also at the end of
+  the first start) prints the same.
+- Log in to Codex from the page: Settings has a button while Codex is not
+  logged in; the bridge starts `codex login --device-auth` and shows its link
+  and one-time code, so a phone can finish it, no terminal needed.
+- Container edition: a folder `run.sh` did not mount is refused with a reason
+  that says so, in Settings (the page, and the bridge drops it), for a new
+  session and for a Codex question; Settings lists the mounted folders.
 - `install/setup.sh` builds Pipoya's characters from a pack in `~/Downloads`
   when there is one, and the setup helper copies them from another Session
   Office page of yours, or offers the pack, so the nicer ones are there from

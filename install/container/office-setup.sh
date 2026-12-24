@@ -97,6 +97,19 @@ setup_codex() {
   set_config codex false; echo "Codex is off for this office: run office-setup codex to set it up later."
 }
 
+# what works and what is left, the same check the page's Settings shows
+check_tools() {
+  echo "== Tool check"
+  if [ "$(get_config codex)" = false ]; then echo "Codex: off"
+  elif ! command -v codex >/dev/null; then echo "Codex: not in this image (add codex to the tools file on your computer, run run.sh)"
+  elif codex login status >/dev/null 2>&1; then echo "Codex: logged in"
+  else echo "Codex: not logged in (office-setup codex)"; fi
+  local site; site=$(get_config jira | node -e 'let s = ""; process.stdin.on("data", d => s += d).on("end", () => { try { process.stdout.write(JSON.parse(s).site || "") } catch {} })')
+  if [ -z "$site" ]; then echo "Jira: not set up (office-setup jira)"
+  elif [ -s "$token_file" ]; then echo "Jira: $site"
+  else echo "Jira: $site, but no token in $token_file (office-setup jira)"; fi
+}
+
 [ -f "$config" ] || { echo "No $config yet: is this the Session Office container, and has it finished starting?"; exit 1; }
 case ${1:-all} in
   claude) setup_claude ;;
@@ -104,9 +117,12 @@ case ${1:-all} in
   codex) setup_codex ;;
   # the first start: only the login here; tools, folders, Codex and Jira are set up on this computer before it (the
   # setup session install/setup.sh opens, or by hand), and the page's own settings take the rest
+  check) check_tools ;;
   all) setup_claude
     echo
-    echo "Any time later: office-setup jira, office-setup codex, office-setup claude" ;;
-  *) echo "Usage: office-setup [claude|jira|codex]"; exit 2 ;;
+    check_tools
+    echo
+    echo "Any time later: office-setup jira, office-setup codex, office-setup claude, office-setup check" ;;
+  *) echo "Usage: office-setup [claude|jira|codex|check]"; exit 2 ;;
 esac
 touch "$office/setup-ran"

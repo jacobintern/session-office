@@ -2050,6 +2050,8 @@ async function openRequestedSessions($: EngineInterface) {
     const mark = async (status: string, extra: Record<string, unknown> = {}) => {
       await adCall($, { action: 'update', url: OFFICE_URL, collection: REQUESTS, doc_id: id, data: { status, ...extra }, ...(doc.version !== undefined ? { if_version: doc.version } : {}) })
     }
+    const mounts = await mounted($)
+    if (cwd && !inMounts(cwd, mounts)) { await mark('failed', { error: notMountedError(cwd, mounts!) }); continue }
     let isDir = false
     try { isDir = (await $.fs.stat(cwd)).kind === 'dir' } catch { isDir = false }
     if (!cwd || !isDir) { await mark('failed', { error: `目錄不存在：${cwd || '(空)'}` }); continue }
@@ -2158,8 +2160,10 @@ async function heartbeat($: EngineInterface) {
   await reloadConfigIfChanged($)
   await putMeta($, 'bridge', { seenAt: Date.now(), sessionId: await $.session.id(), bridgeId, host: bridgeHost, since: bridgeSince })
   await applySetup($)
+  if (!toolStatus || Date.now() - toolStatus.at > 600_000 || configRaw !== toolsConfigRaw) { toolsConfigRaw = configRaw; await checkTools($) }
+  if (cfg.codex !== false) await serveCodexLogin($)
   // what the page needs from the config (never the Jira email or token); setupAt null opens the page's first-run setup
-  const pub = JSON.stringify({ setupAt: 'setupAt' in cfg ? cfg.setupAt ?? null : 1, edition: terminal === 'tmux' ? 'container' : 'mac', language: cfg.language ?? 'zh-TW', jiraSite: cfg.jira?.site ?? null, codex: cfg.codex !== false, tutor: cfg.tutor !== false, analyst: cfg.analyst !== false, city: cfg.city ?? null, newSessionDirs: (cfg.newSessionDirs ?? []).map(d => d.replace(/^~(?=\/|$)/, home)) })
+  const pub = JSON.stringify({ setupAt: 'setupAt' in cfg ? cfg.setupAt ?? null : 1, edition: terminal === 'tmux' ? 'container' : 'mac', language: cfg.language ?? 'zh-TW', jiraSite: cfg.jira?.site ?? null, codex: cfg.codex !== false, tutor: cfg.tutor !== false, analyst: cfg.analyst !== false, city: cfg.city ?? null, newSessionDirs: (cfg.newSessionDirs ?? []).map(d => d.replace(/^~(?=\/|$)/, home)), mountedDirs: await mounted($), rejectedDirs, tools: toolStatus ? { codex: toolStatus.codex, jira: toolStatus.jira } : null })
   if (pub !== configPublished && (await putMeta($, 'config', JSON.parse(pub)))) configPublished = pub
   // the page's 中 / EN switch, for the sessions' reply language and headings (readUiLang)
   try {
@@ -2171,6 +2175,82 @@ let configPublished = '', langCopied = ''
 // The page's setup (first run, or 設定 later) writes meta/setup; the bridge copies the optional features from it into
 // config.json. Only these keys: the officeUrl and the Jira email and token never come from the page.
 const SETUP_KEYS = ['codex', 'tutor', 'analyst', 'language', 'city', 'newSessionDirs'] as const
+// The container sees only the folders run.sh mounted (OFFICE_FOLDERS, one per line, at their paths on the computer):
+// a folder outside them is refused where the page names one (Settings, a new session, a Codex question) with a reason
+// that says so, rather than 「目錄不存在」 (2026-12-23: a folder that was not mounted was taken by the setup, with
+// nothing to say so). null where there is no such limit (a Mac, a Linux install).
+let mountedDirs: string[] | null | undefined
+async function mounted($: EngineInterface): Promise<string[] | null> {
+  if (mountedDirs !== undefined) return mountedDirs
+  const raw = terminal === 'tmux' ? ((await $.env.get('OFFICE_FOLDERS')) ?? '').trim() : ''
+  mountedDirs = raw ? raw.split('\n').map(d => d.trim().replace(/\/+$/, '')).filter(Boolean) : null
+  return mountedDirs
+}
+const inMounts = (dir: string, dirs: string[] | null) => {
+  if (!dirs) return true
+  const d = dir.trim().replace(/^~(?=\/|$)/, home).replace(/\/+$/, '')
+  return dirs.some(m => d === m || d.startsWith(m + '/'))
+}
+const notMountedError = (dir: string, dirs: string[]) => `這個資料夾沒有掛進容器：${dir}（掛進來的：${dirs.join('、')}；要加就在電腦上重跑 run.sh，把它列上）`
+let rejectedDirs: string[] = []
+
+// Codex login from the page (2026-12-24: the user did not want a terminal for it): the page's Settings writes
+// meta/codexLoginAsk { at }; the bridge starts `codex login --device-auth` in the background and publishes its link and
+// one-time code in meta/codexLogin, for the user to finish in any browser, a phone too. The password goes only to
+// OpenAI's page. The code expires in 15 minutes; the login process ends then or when it is done.
+let codexLoginAsked = 0
+let codexLogin: { pid: number; file: string; at: number; url?: string; code?: string } | null = null
+async function serveCodexLogin($: EngineInterface) {
+  if (!codexLogin) {
+    const at = Number(docsIn(await adCall($, { action: 'get', url: OFFICE_URL, collection: 'meta', doc_id: 'codexLoginAsk' }))[0]?.data?.at)
+    if (!(at > codexLoginAsked)) return
+    codexLoginAsked = at
+    if (!codexLoginAsked || Date.now() - at > 600_000) return   // an old ask left on the page
+    if (toolStatus?.codex === 'ok') { await putMeta($, 'codexLogin', { state: 'ok', at: Date.now() }); return }
+    const file = `${officeDir}/codex-login.out`
+    const ran = await $.process.run(['sh', '-c', `nohup codex login --device-auth > ${shellQuote(file)} 2>&1 < /dev/null & echo $!`], { timeoutMs: 10000 }).catch(() => null)
+    const pid = Number(ran?.stdout.trim())
+    if (!pid) { await putMeta($, 'codexLogin', { state: 'failed', error: 'codex could not start', at: Date.now() }); return }
+    codexLogin = { pid, file, at: Date.now() }
+    await putMeta($, 'codexLogin', { state: 'starting', at: Date.now() })
+    return
+  }
+  const out = (await $.fs.read(codexLogin.file).catch(() => '')).replace(/\x1b\[[0-9;]*m/g, '')
+  const url = out.match(/https:\/\/auth\.openai\.com\/\S+/)?.[0]
+  const code = out.match(/\b[A-Z0-9]{4}-[A-Z0-9]{4,6}\b/)?.[0]
+  const alive = (await $.process.run(['kill', '-0', String(codexLogin.pid)], { timeoutMs: 5000 }).catch(() => null))?.exitCode === 0
+  if (alive) {
+    if (url && code && (url !== codexLogin.url || code !== codexLogin.code)) {
+      codexLogin.url = url; codexLogin.code = code
+      await putMeta($, 'codexLogin', { state: 'waiting', url, code, until: codexLogin.at + 15 * 60_000, at: Date.now() })
+    }
+    return
+  }
+  codexLogin = null
+  await checkTools($)
+  await putMeta($, 'codexLogin', toolStatus?.codex === 'ok' ? { state: 'ok', at: Date.now() } : { state: 'failed', error: out.trim().split('\n').slice(-2).join(' ').slice(0, 200), at: Date.now() })
+}
+
+// The tool check the page's Settings shows (2026-12-24: on a fresh install Codex was not logged in and Jira not set,
+// with nothing on the page to say so): each optional tool as ok, off, or what is missing, checked when the bridge
+// starts and every 10 minutes. Never the Jira email or token, only whether they are there.
+type ToolState = 'ok' | 'off' | 'missing' | 'notLoggedIn' | 'notSet' | 'noToken'
+let toolsConfigRaw = ''
+let toolStatus: { codex: ToolState; jira: ToolState; at: number } | null = null
+async function checkTools($: EngineInterface) {
+  let codex: ToolState = 'off'
+  if (cfg.codex !== false) {
+    const ran = await $.process.run(['codex', 'login', 'status'], { timeoutMs: 15000 }).catch(() => null)
+    codex = !ran ? 'missing' : ran.exitCode === 0 ? 'ok' : /not found|ENOENT/i.test(ran.stderr) ? 'missing' : 'notLoggedIn'
+  }
+  let jira: ToolState = 'notSet'
+  if (cfg.jira?.site && cfg.jira?.email) {
+    const tokenFile = (cfg.jira.tokenFile ?? '~/.jira_api_token').replace(/^~(?=\/|$)/, home)
+    jira = (await $.fs.exists(tokenFile)) ? 'ok' : 'noToken'
+  }
+  toolStatus = { codex, jira, at: Date.now() }
+}
+
 async function applySetup($: EngineInterface) {
   const doc = docsIn(await adCall($, { action: 'get', url: OFFICE_URL, collection: 'meta', doc_id: 'setup' }))[0]
   const at = Number(doc?.data?.at)
@@ -2185,8 +2265,15 @@ async function applySetup($: EngineInterface) {
   for (let attempt = 0; attempt < 3; attempt++) {
   let raw: string, file: Record<string, unknown>
   try { raw = await $.fs.read(path); file = JSON.parse(raw) } catch { report($, 'setup: config.json unreadable, not applied'); return }
+  const dirs = await mounted($)
+  rejectedDirs = []
   for (const k of SETUP_KEYS) {
-    const v = d[k]
+    let v = d[k]
+    if (k === 'newSessionDirs' && dirs && Array.isArray(v)) {
+      rejectedDirs = v.filter(x => typeof x === 'string' && !inMounts(x, dirs)) as string[]
+      v = v.filter(x => typeof x === 'string' && inMounts(x, dirs))
+      if (!(v as unknown[]).length) v = undefined   // none left: the folders kept are the ones set before
+    }
     if (k === 'city' ? v && typeof v === 'object' && Number.isFinite(Number((v as { lat?: unknown }).lat)) && Number.isFinite(Number((v as { lng?: unknown }).lng))
       : k === 'newSessionDirs' ? Array.isArray(v) && v.every(x => typeof x === 'string')
       : k === 'language' ? v === 'zh-TW' || v === 'en'
@@ -2198,7 +2285,7 @@ async function applySetup($: EngineInterface) {
   break
   }
   await loadConfig($)
-  logEvent($, 'setup', {})
+  logEvent($, 'setup', rejectedDirs.length ? { rejectedDirs } : {})
 }
 
 async function loadConfig($: EngineInterface) {
@@ -2506,6 +2593,8 @@ async function serveCodexAsks($: EngineInterface) {
   const q = typeof next.data.q === 'string' ? next.data.q.trim() : ''
   const cwd = (typeof next.data.cwd === 'string' ? next.data.cwd.trim() : '').replace(/^~(?=\/|$)/, home) || home
   const thread = typeof next.data.thread === 'string' && /^[\w-]{8,64}$/.test(next.data.thread) ? next.data.thread : null
+  const mounts = await mounted($)
+  if (q && !inMounts(cwd, mounts)) { await put(next, { status: 'failed', error: notMountedError(cwd, mounts!), doneAt: Date.now() }); return }
   let isDir = false
   try { isDir = (await $.fs.stat(cwd)).kind === 'dir' } catch { isDir = false }
   if (!q || !isDir) { await put(next, { status: 'failed', error: q ? `資料夾不存在：${cwd}` : '問題是空的', doneAt: Date.now() }); return }
