@@ -338,6 +338,17 @@ under **Unreleased**.
 - Log in to Codex from the page: Settings has a button while Codex is not
   logged in; the bridge starts `codex login --device-auth` and shows its link
   and one-time code, so a phone can finish it, no terminal needed.
+- A desk's window shows its newest report alone, with that report's own to-do
+  changes: the desk digests the reports you have not read into it before it
+  walks over, and an earlier one may say what a later one overturned. Their own
+  words stay in the history below (no more "earlier reports" line, and no
+  stale to-do lines merged back from them).
+- Resumed sessions keep their desks: the dead-desk check measures a desk's pid
+  against when that process loaded the mod, not when the desk first started
+  (a session resumed in a new process was taken for a reused pid and removed).
+- Container edition: `~/.claude/scripts` and Codex's `AGENTS.md`, `hooks`,
+  `hooks.json` and `skills` come in too; a line `~/.claude:rw` in `mounts`
+  makes that setup read-write, for working on it from the container.
 - Container edition, from the first install's feedback: the project folders'
   parent folders are the user's (a repository can be cloned beside them); git
   uses glab's and gh's logins, and with no private key in ~/.ssh git@ addresses

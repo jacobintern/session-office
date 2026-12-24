@@ -57,10 +57,17 @@ for f in "${folders[@]}"; do args+=(-v "$f:$f"); done
 # sessions find and update the memory they have on this computer (their conversations land there too, as on this computer)
 mkdir -p "$HOME/.claude/projects"
 args+=(-v "$HOME/.claude/projects:$HOME/.claude/projects")
-# your rules, skills, hooks, commands and own commands in ~/.claude/bin (on PATH in the container), read-only (a link
-# such as ~/.claude/skills is followed to what it points at)
-for p in CLAUDE.md skills hooks commands agents bin statusline-command.sh; do
-  if [ -e "$HOME/.claude/$p" ]; then args+=(-v "$(real "$HOME/.claude/$p"):$HOME/.claude/$p:ro"); fi
+# your rules, skills, hooks, commands, scripts and own commands in ~/.claude/bin (on PATH in the container), and
+# Codex's AGENTS.md, hooks and skills, read-only (a link such as ~/.claude/skills is followed to what it points at);
+# read-write when mounts has the line ~/.claude:rw, for working on that setup from the container's sessions
+# (2026-12-24: the setup kept in a git repository and developed in the container, as on a Mac)
+setup_mode=ro
+if [ -f "$conf/mounts" ] && grep -qE '^[[:space:]]*(~|\$HOME)/\.claude:rw[[:space:]]*(#.*)?$' "$conf/mounts"; then setup_mode=rw; fi
+for p in CLAUDE.md skills hooks commands agents scripts bin statusline-command.sh; do
+  if [ -e "$HOME/.claude/$p" ]; then args+=(-v "$(real "$HOME/.claude/$p"):$HOME/.claude/$p:$setup_mode"); fi
+done
+for p in AGENTS.md hooks hooks.json skills; do
+  if [ -e "$HOME/.codex/$p" ]; then args+=(-v "$(real "$HOME/.codex/$p"):$HOME/.codex/$p:$setup_mode"); fi
 done
 # settings.json: the entrypoint starts from yours and adds the office hooks
 if [ -f "$HOME/.claude/settings.json" ]; then args+=(-v "$HOME/.claude/settings.json:/opt/host-claude/settings.json:ro"); fi
@@ -107,6 +114,8 @@ if [ -f "$conf/mounts" ]; then
     case $line in *:rw) mode=rw; line=${line%:rw} ;; esac
     p=${line/#\~/$HOME}
     case $p in /*) ;; *) echo "mounts: skipped $line (use ~ or a full path)" >&2; continue ;; esac
+    # ~/.claude:rw is no mount of its own: it makes the Claude Code and Codex setup above read-write
+    if [ "$p" = "$HOME/.claude" ]; then continue; fi
     # the Docker socket: by its own path (Docker Desktop maps that one, not the file a Mac links it to), and the
     # container's user joins the group that owns it there (root on Docker Desktop), so docker and compose work
     if [ "$p" = /var/run/docker.sock ]; then docker_sock=1; continue; fi

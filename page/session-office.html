@@ -2446,7 +2446,7 @@
     document.getElementById('m-report').hidden = asking || (!!(decide || todo) && !rest);
     // with earlier reports or decisions on the page, the latest report gets its own heading
     const rh = document.getElementById('m-report-h');
-    rh.hidden = document.getElementById('m-report').hidden || (!shownUnread(d).some(h => h.at !== d.reportedAt) && !open.decide);
+    rh.hidden = document.getElementById('m-report').hidden || !open.decide;
     rh.textContent = tt('reportHead');
     renderReport(document.getElementById('m-report'), (decide || todo ? rest : trMod(d.report)) || tt('noReport'));
     // the mod's own commands (pause, rename) finish within a tick: no "sent, waiting" line for them
@@ -2480,6 +2480,10 @@
   // stay above it, oldest first, so nothing slips past you
   function renderUnread(d) {
     const el = document.getElementById('m-unread');
+    // not shown any more: the desk digests what you have not read into its newest report before it walks over, and an
+    // earlier one may say what a later one overturned (2026-12-24: "if the first one overturns the third, why read the
+    // third"); their own words stay in the history below
+    el.hidden = true; el.dataset.key = ''; return;
     // what was unread when you opened the window stays listed while it is open, though it now counts as read
     const older = shownUnread(d).filter(h => h.at !== d.reportedAt);
     el.hidden = !older.length;
@@ -2525,7 +2529,9 @@
   const todoWords = l => l.replace(/^\s*[-*+]\s*/, '').replace(/^(✓\s*(做完|Done)\s*[：:]?|〔[^〕]*〕|\[[^\]]*\])\s*/i, '').replace(/[\s*`，、,。.：:；;（）()「」"'→\-]/g, '');
   const sameTodo = (a, b) => a.length >= 4 && b.length >= 4 && (a === b || a.startsWith(b) || b.startsWith(a));
   function mergedTodo(d, todo) {
-    const parts = shownUnread(d).filter(h => h.at !== d.reportedAt).map(h => splitDecide(h.report).todo).concat(todo);
+    // the newest report's to-do changes alone: it was written to stand in for the unread ones, and merging theirs back
+    // kept their stale lines whenever an item's wording moved (2026-12-24: one item three times, waiting and done)
+    const parts = [todo];
     const lines = [...new Set(parts.flatMap(t => (t || '').split('\n')).filter(l => l.trim() && !TODO_REST_RE.test(l)))];
     const words = lines.map(l => /^\s*[-*+]\s/.test(l) ? todoWords(l) : '');
     return lines.filter((l, i) => !words[i] || !words.some((w, j) => j > i && w && sameTodo(words[i], w))).join('\n');

@@ -67,6 +67,9 @@ type Desk = {
   /** Who started the running turn and whom it messaged, so a mod reload mid-turn still knows the turn is not the person's. */
   turnOf?: { from: string | null; toldLead: boolean; sentFor: string[] } | null
   startedAt: number
+  /** When this process loaded the mod: a resumed session keeps its desk's startedAt but runs in a new process, which the
+   *  dead-desk check measures against this (2026-12-24: four resumed desks were taken for pids reused and removed). */
+  procAt?: number
   seenAt: number
   /** When `state` last changed, so the page can say how long a session has been working or idle. */
   stateAt?: number
@@ -2877,7 +2880,7 @@ async function bridgeTick($: EngineInterface) {
     // a desk whose process is dead is gone, however fresh its file looks
     const dead = new Set<string>()
     const midSwitch = (d: Desk) => !!d.switching && nowMs - d.switching.at < SWITCH_GRACE_MS
-    for (const [id, desk] of files) if (typeof desk.pid === 'number' && desk.state !== 'gone' && !midSwitch(desk) && !(await processAlive($, desk.pid, desk.startedAt))) dead.add(id)
+    for (const [id, desk] of files) if (typeof desk.pid === 'number' && desk.state !== 'gone' && !midSwitch(desk) && !(await processAlive($, desk.pid, desk.procAt ?? desk.startedAt))) dead.add(id)
     // one process, two desks: the session took a new id (e.g. /resume) and wrote a
     // new desk, so the older one is retired and a reply still waiting in its inbox
     // moves to the desk that process answers now
@@ -2907,7 +2910,7 @@ async function bridgeTick($: EngineInterface) {
       const at = typeof doc.data.instructionAt === 'number' ? doc.data.instructionAt : 0
       const done = typeof doc.data.instructionDoneAt === 'number' ? doc.data.instructionDoneAt : 0
       if (!desk || doc.data.instruction !== '/exit' || at <= done || nowMs - at < EXIT_GRACE_MS) continue
-      if (typeof desk.pid === 'number' && (await processAlive($, desk.pid, desk.startedAt))) await endSession($, desk)
+      if (typeof desk.pid === 'number' && (await processAlive($, desk.pid, desk.procAt ?? desk.startedAt))) await endSession($, desk)
       dead.add(id)
     }
     // an old file only means a dead session when there is no process to ask: a
@@ -3330,6 +3333,7 @@ export const register: Register = on => {
         report: '',
         reportedAt: null,
         startedAt: Date.now(),
+        procAt: Date.now(),
         seenAt: Date.now(),
         stateAt: Date.now(),
         instructionDoneAt: null,

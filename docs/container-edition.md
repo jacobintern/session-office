@@ -67,7 +67,7 @@ opened from the page in any of the folders. From the host's `~/.claude`:
 
 | what | how |
 |---|---|
-| `CLAUDE.md`, `skills`, `hooks`, `commands`, `agents`, `statusline-command.sh` | read-only; a link (`skills` → elsewhere) is followed |
+| `CLAUDE.md`, `skills`, `hooks`, `commands`, `agents`, `scripts`, `bin`, `statusline-command.sh`, and Codex's `~/.codex/{AGENTS.md,hooks,hooks.json,skills}` | read-only, or read-write with a line `~/.claude:rw` in `mounts` (to work on that setup from the container); a link (`skills` → elsewhere) is followed |
 | `settings.json` | read-only at `/opt/host-claude`; the entrypoint copies it and adds the office hooks |
 | `projects/` | read-write: memory is kept up to date both ways, and conversations land there as on the host |
 | `office/` | not shared: the container's office is its own (in the volume) |

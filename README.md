@@ -189,7 +189,7 @@ leaves them running. Design notes and the details:
    |---|---|
    | `tools` | common tools built into the image, by name: `codex gh glab uv kubectl docker playwright dotnet ssh` (asked on the first start; `docker` also hands over this computer's Docker socket) |
    | `Dockerfile` | anything else your sessions use (a database client…), built `FROM session-office` |
-   | `mounts` | the files and folders their logins live in, mounted at the same path; `/var/run/docker.sock` for tests that run `docker compose`. That is this computer's Docker: a bind mount (`- .:/app`) works only inside the project folders, the one place both see; elsewhere it mounts an empty folder without an error |
+   | `mounts` | the files and folders their logins live in, mounted at the same path; `~/.claude:rw` makes your Claude Code and Codex setup read-write (read-only otherwise); `/var/run/docker.sock` for tests that run `docker compose`. That is this computer's Docker: a bind mount (`- .:/app`) works only inside the project folders, the one place both see; elsewhere it mounts an empty folder without an error |
    | `env` | variables |
    | `env.sh` | a script whose `KEY=value` lines become variables on each start: a login kept only in the macOS keychain |
    | `keychain` | keychain items skills read with `security find-generic-password`; the container answers them the same way |

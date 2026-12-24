@@ -31,17 +31,15 @@ const merged = (older, current) => {
   return mergedTodo(d, splitDecide(current).todo)
 }
 
-// mergedTodo
+// mergedTodo: the newest report's to-do changes alone (it stands in for the unread ones; 2026-12-24)
 let r = merged([rep(1, '- 〔我〕 等 review\n其餘 2 條沒變')], '結論\n\n## 待處理\n- 〔我〕 等 review → 已 approve\n其餘 2 條沒變')
-ok('狀態接在後面：只留最新那條', r === '- 〔我〕 等 review → 已 approve', r)
-r = merged([rep(1, '- 〔我〕 修正 production deployment 設定 A')], '## 待處理\n- 〔我〕 修正 production deployment 設定 B')
-ok('開頭相同的兩條不合併', r.split('\n').length === 2, r)
-r = merged([rep(1, '- 〔等你〕 存鑰匙圈'), rep(2, '- 〔我〕 跑測試')], '## 待處理\n- ✓ 做完：存鑰匙圈')
-ok('做完取代原本那條、位置在最新的地方', r === '- 〔我〕 跑測試\n- ✓ 做完：存鑰匙圈', r)
+ok('只留最新那則的變化', r === '- 〔我〕 等 review → 已 approve', r)
+r = merged([rep(1, '- 〔我〕 IT 合併後轉 210：等合併'), rep(2, '- 〔我〕 合併後轉 210：等你核准')], '## 待處理\n- ✓ 做完：合併後轉 210')
+ok('未讀回報的舊行不併回來（措辭不同也一樣）', r === '- ✓ 做完：合併後轉 210', r)
 r = merged([rep(1, '- 〔我〕 跑測試'), rep(2, '- 〔我〕 跑測試')], '## 待處理\n其餘 1 條沒變')
-ok('同一行重複只留一次、其餘 N 條拿掉', r === '- 〔我〕 跑測試', r)
-r = merged([], '## 待處理\n- 〔我〕 跑測試\n其餘 3 條沒變')
-ok('沒有未讀時就是本則的變化', r === '- 〔我〕 跑測試', r)
+ok('最新那則只有「其餘 N 條」時是空的', r === '', r)
+r = merged([], '## 待處理\n- 〔我〕 跑測試\n- 〔我〕 跑測試\n其餘 3 條沒變')
+ok('沒有未讀時就是本則的變化，重複只留一次', r === '- 〔我〕 跑測試', r)
 
 // keptUnread
 const h = at => ({ at, task: 't', report: 'r' + at })

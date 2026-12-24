@@ -48,4 +48,15 @@ with tempfile.TemporaryDirectory() as t:
     folders = (conf / 'session-office.folders').read_text().split()
     check('--add twice does not repeat a folder', len(folders) == 2, str(folders))
 
+    # the Claude Code setup: read-only, or read-write with ~/.claude:rw in mounts; Codex's comes in the same way
+    (home / '.claude' / 'hooks').mkdir(parents=True); (home / '.codex' / 'skills').mkdir(parents=True)
+    r, calls = run()
+    run_line = next((l for l in calls.splitlines() if l.startswith('run ') and ' -d ' in f' {l} '), '')
+    check('the setup is read-only by default', f'{home}/.claude/hooks:ro' in run_line and f'{home}/.codex/skills:ro' in run_line, run_line[-300:])
+    (conf / 'mounts').write_text('~/.claude:rw\n')
+    r, calls = run()
+    run_line = next((l for l in calls.splitlines() if l.startswith('run ') and ' -d ' in f' {l} '), '')
+    check('~/.claude:rw makes it read-write', f'{home}/.claude/hooks:rw' in run_line and f'{home}/.codex/skills:rw' in run_line, run_line[-300:])
+    check('~/.claude:rw is no mount of its own', f'{home}/.claude:{home}/.claude' not in run_line)
+
 sys.exit(1 if fails else 0)
