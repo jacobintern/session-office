@@ -162,7 +162,8 @@ leaves them running. Design notes and the details:
 
    | file | for |
    |---|---|
-   | `Dockerfile` | the tools your sessions use (gh, glab, Codex, a database client…), built `FROM session-office` |
+   | `tools` | common tools built into the image, by name: `codex gh glab uv kubectl docker playwright dotnet ssh` (asked on the first start; `docker` also hands over this computer's Docker socket) |
+   | `Dockerfile` | anything else your sessions use (a database client…), built `FROM session-office` |
    | `mounts` | the files and folders their logins live in, mounted at the same path; `/var/run/docker.sock` for tests that run `docker compose` |
    | `env` | variables |
    | `env.sh` | a script whose `KEY=value` lines become variables on each start: a login kept only in the macOS keychain |
@@ -171,6 +172,34 @@ leaves them running. Design notes and the details:
 One page, one bridge: if a Mac bridge and a container (or two computers) sync
 the same page, the one that started later stands by and the page says so. To
 use both, publish a second page for one of them.
+
+## Straight on Linux or WSL
+
+The office with no container: the sessions run in tmux windows on the machine
+itself and see all of it (your files, tools, logins), as on a Mac. Use it on a
+Linux machine, or in WSL on Windows, when you do not want the sessions boxed in;
+the container edition above keeps them apart from the machine instead.
+
+1. Install Claude Code, Node.js, tmux 3.2 or later and zsh
+   (`sudo apt install tmux zsh`), and cron if the bridge should come back on
+   its own (on WSL, `sudo service cron start` or systemd on in `/etc/wsl.conf`).
+2. Publish your copy of the page (*Install*, step 3), then:
+
+   ```sh
+   install/linux/install.sh <published page URL> ~/projects [more folders…]
+   ```
+
+   It writes `~/.claude/office/config.json`, adds the office's hooks to
+   `~/.claude/settings.json` (backup next to it), puts the mod live in
+   `~/.claude/office/live-mod`, and has cron start the bridge every minute it is
+   not running. On the first run it opens Claude Code for the login: accept
+   bypass permissions mode, then `/exit`.
+3. From then on: `tmux attach -t office` to see the sessions; the same command
+   with no arguments puts a new version of the mod live; `--uninstall` takes it
+   all off again (config and desk cards stay).
+
+The setup helper desk is the container edition's: here Codex, Jira and your
+own tools are set up as on any machine.
 
 ## Updating
 

@@ -25,6 +25,8 @@
 #               computer (link install/container/security.py as `security`), read at every call, so a change applies
 #               at once
 #   crontab     scheduled jobs run in the container (office-cron: five fields and a command), read every minute
+#   tools       optional tools built into the image, words on one or more lines: codex gh glab uv kubectl docker
+#               playwright dotnet ssh (what each is: tools.sh); asked on the first start when the file is not there
 # Then: docker exec -it session-office tmux attach
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
@@ -50,8 +52,9 @@ for f in "${folders[@]}"; do args+=(-v "$f:$f"); done
 # sessions find and update the memory they have on this computer (their conversations land there too, as on this computer)
 mkdir -p "$HOME/.claude/projects"
 args+=(-v "$HOME/.claude/projects:$HOME/.claude/projects")
-# your rules, skills, hooks and commands, read-only (a link such as ~/.claude/skills is followed to what it points at)
-for p in CLAUDE.md skills hooks commands agents statusline-command.sh; do
+# your rules, skills, hooks, commands and own commands in ~/.claude/bin (on PATH in the container), read-only (a link
+# such as ~/.claude/skills is followed to what it points at)
+for p in CLAUDE.md skills hooks commands agents bin statusline-command.sh; do
   if [ -e "$HOME/.claude/$p" ]; then args+=(-v "$(real "$HOME/.claude/$p"):$HOME/.claude/$p:ro"); fi
 done
 # settings.json: the entrypoint starts from yours and adds the office hooks
@@ -71,6 +74,23 @@ if [ -n "$url" ]; then args+=(-e OFFICE_URL="$url"); fi
 # owned by the container's user, by a throwaway container just before the start.
 inside=("$outbox")
 docker_sock=''
+# the optional tools (tools.sh): asked once, on a first start at a terminal, and kept in the tools file
+all_tools='codex gh glab uv kubectl docker playwright dotnet ssh'
+if [ ! -f "$conf/tools" ] && [ -t 0 ]; then
+  mkdir -p "$conf"
+  echo "Tools to build into the image (you can change $conf/tools later and run this again):"
+  echo "  codex  gh  glab  uv  kubectl  docker  playwright  dotnet  ssh"
+  echo "  (docker also hands the sessions this computer's Docker, which is as much as root on it)"
+  read -r -p "Type the ones you want, separated by spaces (Enter for none): " picked
+  printf '# optional tools built into the image (see install/container/tools.sh)\n%s\n' "$picked" > "$conf/tools"
+fi
+tools=''
+if [ -f "$conf/tools" ]; then tools=$(sed 's/#.*//' "$conf/tools" | tr -s ' \t\n' ' ' | sed 's/^ //; s/ $//'); fi
+for t in $tools; do
+  case " $all_tools " in *" $t "*) ;; *) echo "tools: unknown tool '$t' in $conf/tools (known: $all_tools)" >&2; exit 1 ;; esac
+done
+# docker needs this computer's Docker socket too
+case " $tools " in *" docker "*) docker_sock=1 ;; esac
 # your tools' logins, at the same paths as here (a path that is not there is skipped, and said so)
 if [ -f "$conf/mounts" ]; then
   while IFS= read -r line || [ -n "$line" ]; do
@@ -137,7 +157,7 @@ fi
 # and a changed id would lock the container out of a home volume it already wrote as 1000.
 ids=()
 if [ "$(uname -s)" = Linux ]; then ids=(--build-arg HOST_UID="$(id -u)" --build-arg HOST_GID="$(id -g)"); fi
-docker build -t session-office --build-arg CLAUDE_CODE_VERSION="${CLAUDE_CODE_VERSION:-latest}" --build-arg HOST_HOME="$HOME" "${ids[@]}" "$here"
+docker build -t session-office --build-arg CLAUDE_CODE_VERSION="${CLAUDE_CODE_VERSION:-latest}" --build-arg HOST_HOME="$HOME" --build-arg TOOLS="$tools" "${ids[@]}" "$here"
 image=session-office
 if [ -f "$conf/Dockerfile" ]; then
   image="$name-local"

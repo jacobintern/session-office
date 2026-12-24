@@ -58,9 +58,11 @@ echo "Session Office is up. Attach with: docker exec -it <container> tmux attach
 # started again once, after the login.
 while sleep 60; do
   tmux has-session -t office 2>/dev/null || tmux new-session -d -s office -n bridge "$bridge"
-  # not while office-setup still runs: the login writes the credentials before Claude Code asks about bypass mode, so a
-  # bridge started then asks it again and waits there (2026-12-23, on a new Linux host)
-  if [ -f "$HOME/.claude/.credentials.json" ] && ! pgrep -f /usr/local/bin/office-setup >/dev/null && { [ -f "$office/bridge-before-login" ] || grep -q 'ArtifactData' "$office/bridge.json" 2>/dev/null; }; then
+  # once the login is done and bypass mode accepted: the login writes the credentials before Claude Code asks about
+  # bypass mode, so a bridge started then asks it again and waits there; the answer lands in settings.json, or
+  # office-setup has ended. Not waiting for the login session's /exit: people left it open and the page said the
+  # bridge was not connected (2026-12-23, on a new Linux host)
+  if [ -f "$HOME/.claude/.credentials.json" ] && { grep -q '"skipDangerousModePermissionPrompt": *true' "$HOME/.claude/settings.json" 2>/dev/null || ! pgrep -f /usr/local/bin/office-setup >/dev/null; } && { [ -f "$office/bridge-before-login" ] || grep -q 'ArtifactData' "$office/bridge.json" 2>/dev/null; }; then
     rm -f "$office/bridge.json" "$office/bridge-before-login"
     tmux kill-window -t office:bridge 2>/dev/null
     tmux has-session -t office 2>/dev/null || tmux new-session -d -s office -n bridge "$bridge"

@@ -19,6 +19,8 @@ type OfficeConfig = {
   setupAt?: number | null
   /** when the bridge opened the setup helper's desk (the container's first start); absent: not yet */
   helperAt?: number | null
+  /** when the setup helper said the setup is done (it writes this); until then a restarted container opens it again */
+  helperDoneAt?: number | null
 }
 let cfg: OfficeConfig = {}
 let OFFICE_URL = ''
@@ -1334,7 +1336,9 @@ async function saveAttachments($: EngineInterface, refs: string[]): Promise<stri
       }
       const ext = mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : mime === 'image/gif' ? 'gif' : 'jpg'
       const path = typeof name === 'string' ? `${filesDir()}/${docId}-${safeName(name)}` : `${imagesDir()}/${docId}.${ext}`
-      await $.process.run(['base64', '-D', '-o', path], { stdin: b64, timeoutMs: 60_000 })
+      // base64 -d with a redirect, not macOS's -D/-o: GNU base64 refuses both, and in the container every pasted picture was lost (2026-12-23)
+      const wrote = await $.process.run(['sh', '-c', 'base64 -d > "$1"', 'sh', path], { stdin: b64, timeoutMs: 60_000 })
+      if (wrote.exitCode !== 0) throw new Error(`base64 failed: ${wrote.stderr.slice(0, 200)}`)
       out.push(path)
       for (const g of got) await adCall($, { action: 'delete', url: OFFICE_URL, collection: ATTACHMENTS, doc_id: g.id, ...(typeof g.version === 'number' ? { if_version: g.version } : {}) })
     } catch (error) {
@@ -2175,28 +2179,39 @@ const SETUP_KEYS = ['codex', 'tutor', 'analyst', 'language', 'city', 'newSession
 // The container's first start: once the bridge is up (so the Claude login is done), a desk of its own takes the person
 // through the rest of the setup on the page, a question at a time: the folders, Codex, Jira, the rules and skills from
 // another computer. office-setup in the terminal keeps only the login. Once per office (helperAt in config.json), and
-// only on a new one: an office set up before (setupAt not null) gets none.
+// only on a new one: an office set up before (setupAt not null) gets none. Until the helper writes helperDoneAt, each
+// start of the container opens it again, told to pick up where the setup stands: it asks for a restart itself (run.sh
+// again, for Codex in the image or more folders), and the restart ends every session in the container (2026-12-23).
 // 2026-12-23: a first start on a Linux host asked Jira and Codex in the terminal and left a folder that was not mounted
 // in the page's setup, with nothing to say so; the user asked for a session that helps with the setup instead.
 const HELPER_TITLE = () => (cfg.language === 'en' ? 'Setup helper' : '設定小幫手')
-const HELPER_TASK = () => cfg.language === 'en'
-  ? 'You are this Session Office\'s setup helper. Read /opt/session-office/install/container/setup-helper.md and take the person through the rest of the setup as it says.'
-  : '你是這個 Session Office 的設定小幫手。讀 /opt/session-office/install/container/setup-helper.md，照裡面寫的帶使用者把剩下的設定做完。'
+// the container's helper: its steps (mounts, the host's run.sh) do not fit an office installed straight on Linux, which opens none
+const HELPER_DOC = '/opt/session-office/install/container/setup-helper.md'
+const HELPER_TASK = (again: boolean) => (cfg.language === 'en'
+  ? `You are this Session Office's setup helper. Read ${HELPER_DOC} and take the person through the rest of the setup as it says.`
+  : `你是這個 Session Office 的設定小幫手。讀 ${HELPER_DOC}，照裡面寫的帶使用者把剩下的設定做完。`)
+  + (again ? (cfg.language === 'en' ? ' The container was restarted in the middle of the setup: check what is already set and go on from there.' : ' 容器在設定到一半時重開了：先查哪些已經設好，從那裡接著做。') : '')
 let helperChecked = false
 async function openSetupHelper($: EngineInterface) {
   if (helperChecked || terminal !== 'tmux') return
+  if (!(await $.fs.read(HELPER_DOC).then(() => true, () => false))) { helperChecked = true; return }
   const path = `${officeDir}/config.json`
   let raw: string, file: OfficeConfig & Record<string, unknown>
   try { raw = await $.fs.read(path); file = JSON.parse(raw) } catch { return }
   helperChecked = true
-  if (file.helperAt || file.setupAt !== null) return
+  // a new office (setupAt null), or one whose helper had not finished when the container restarted
+  const again = !!file.helperAt
+  if (file.helperDoneAt || (!again && file.setupAt !== null)) return
   const cwd = (file as { bridgeCwd?: string }).bridgeCwd || file.newSessionDirs?.[0]
   if (!cwd) return
+  // a bridge restart alone leaves the helper's tab open: not a second one (2026-12-23, two helpers after a bridge restart)
+  const wins = await $.process.run(['tmux', 'list-windows', '-a', '-F', '#{window_name}'], { timeoutMs: 5000 }).catch(() => null)
+  if (wins?.exitCode === 0 && wins.stdout.split('\n').includes(HELPER_TITLE())) return
   file.helperAt = Date.now()
   if ((await $.fs.read(path).catch(() => raw)) !== raw) { helperChecked = false; return }
   await $.fs.write(path, JSON.stringify(file, null, 2) + '\n')
-  const failed = await openTab($, `cd ${shellQuote(cwd)} && CLAUDE_OFFICE_TITLE=${shellQuote(HELPER_TITLE())} claude ${shellQuote(HELPER_TASK())}` + TAB_EXIT, HELPER_TITLE())
-  logEvent($, 'setupHelper', { failed: failed || null })
+  const failed = await openTab($, `cd ${shellQuote(cwd)} && CLAUDE_OFFICE_TITLE=${shellQuote(HELPER_TITLE())} claude ${shellQuote(HELPER_TASK(again))}` + TAB_EXIT, HELPER_TITLE())
+  logEvent($, 'setupHelper', { again, failed: failed || null })
   if (failed) report($, `setup helper not opened: ${failed}`)
 }
 
@@ -2662,7 +2677,24 @@ async function assignSeats($: EngineInterface, liveIds: string[], keep: Set<stri
   return seats
 }
 
-const processAlive = async ($: EngineInterface, pid: number) => (await $.process.run(['kill', '-0', String(pid)], { timeoutMs: 5000 })).exitCode === 0
+// ps's etime, [[dd-]hh:]mm:ss, in ms
+const etimeMs = (t: string) => {
+  const m = t.trim().match(/^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/)
+  return m ? (((+(m[1] ?? 0) * 24 + +(m[2] ?? 0)) * 60 + +m[3]) * 60 + +m[4]) * 1000 : null
+}
+// A pid is the desk's only if that process started before the desk did: after a container restart (or a reboot) the
+// numbers start over, and a desk of a session that is long gone got its pid back on some other process or thread, so it stayed
+// on the page as alive and an /exit from the page would have ended that other process (2026-12-24: three setup helpers).
+const processAlive = async ($: EngineInterface, pid: number, startedAt?: number) => {
+  if ((await $.process.run(['kill', '-0', String(pid)], { timeoutMs: 5000 })).exitCode !== 0) return false
+  if (typeof startedAt !== 'number') return true
+  // kill -0 also takes a thread's id, which ps -p does not list: not a process, so not the session
+  const ps = await $.process.run(['ps', '-o', 'etime=', '-p', String(pid)], { timeoutMs: 5000 }).catch(() => null)
+  if (!ps) return true
+  if (ps.exitCode !== 0 || !ps.stdout.trim()) return false
+  const age = etimeMs(ps.stdout)
+  return age === null || Date.now() - age <= startedAt + 120_000
+}
 
 // An /exit from the page that the session has not acted on within this long
 // is carried out by the bridge: end the process (when its pid is known) and
@@ -2767,7 +2799,7 @@ async function bridgeTick($: EngineInterface) {
     // a desk whose process is dead is gone, however fresh its file looks
     const dead = new Set<string>()
     const midSwitch = (d: Desk) => !!d.switching && nowMs - d.switching.at < SWITCH_GRACE_MS
-    for (const [id, desk] of files) if (typeof desk.pid === 'number' && desk.state !== 'gone' && !midSwitch(desk) && !(await processAlive($, desk.pid))) dead.add(id)
+    for (const [id, desk] of files) if (typeof desk.pid === 'number' && desk.state !== 'gone' && !midSwitch(desk) && !(await processAlive($, desk.pid, desk.startedAt))) dead.add(id)
     // one process, two desks: the session took a new id (e.g. /resume) and wrote a
     // new desk, so the older one is retired and a reply still waiting in its inbox
     // moves to the desk that process answers now
@@ -2797,7 +2829,7 @@ async function bridgeTick($: EngineInterface) {
       const at = typeof doc.data.instructionAt === 'number' ? doc.data.instructionAt : 0
       const done = typeof doc.data.instructionDoneAt === 'number' ? doc.data.instructionDoneAt : 0
       if (!desk || doc.data.instruction !== '/exit' || at <= done || nowMs - at < EXIT_GRACE_MS) continue
-      if (typeof desk.pid === 'number' && (await processAlive($, desk.pid))) await endSession($, desk)
+      if (typeof desk.pid === 'number' && (await processAlive($, desk.pid, desk.startedAt))) await endSession($, desk)
       dead.add(id)
     }
     // an old file only means a dead session when there is no process to ask: a

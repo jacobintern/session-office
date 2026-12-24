@@ -1,0 +1,6 @@
+# Optional tools built into the Session Office image (copy to ~/.config/session-office/tools): words on one or more
+# lines, # starts a comment. run.sh asks for them on the first start when this file is not there. What each is, and
+# the login it reads through mounts, in install/container/tools.sh.
+#   codex gh glab uv kubectl docker playwright dotnet ssh
+# docker also hands the sessions this computer's Docker socket: as much power over this computer as root.
+codex gh

@@ -9,6 +9,10 @@ done, end with what is set and what is left, tell them to open their first
 session with the page's "+ New session" button (＋ 新開 session) in one of the
 mounted folders, and that they can dismiss this desk (開除) after.
 
+When the setup is done, or the person says to stop, set `"helperDoneAt"` to the current
+time in milliseconds in `~/.claude/office/config.json` (keep its other keys).
+Until then, a restart of the container (which ends this session) opens you again.
+
 Rules for the whole conversation:
 
 - Never ask for a password, token or API key on the page: what the person
@@ -41,9 +45,9 @@ cd <the session-office folder> && install/container/run.sh <folder> [more folder
 
 ## 2. Codex (optional)
 
-`command -v codex`. If it is missing, the Codex CLI goes in the person's own
-Dockerfile in `$OFFICE_CONFIG_DIR` on the host (the example in
-`install/container/examples/Dockerfile` adds it), then `run.sh` again. If it is
+`command -v codex`. If it is missing, `codex` goes in the `tools` file in
+`$OFFICE_CONFIG_DIR` on the host (one word; the other tools it takes are listed
+in `/opt/session-office/install/container/tools.sh`), then `run.sh` again. If it is
 there and `codex login status` says not logged in, offer to log in: run
 `codex login --device-auth` in the background, put the link and the code from
 its output in your reply (they open the link on any device and enter the code),
@@ -80,7 +84,16 @@ to check after:
   `pbcopy`, `launchctl`): they will not work here;
 - memory is found by the project's path: if the projects sit at other paths on
   this host, the folders under `~/.claude/projects/` are renamed to match;
-- passwords and tokens are not copied: see part 5.
+- passwords and tokens are not copied: see part 5;
+- files outside `~/.claude` that the skills and hooks read (grep them for `~/.`
+  and `$HOME/.`: a token file, `~/.gitconfig`, `~/.kube`, `~/.ssh`, a tool's
+  folder under `~/.config`): the container sees none of the host's home but
+  `~/.claude`. Each one goes on the host first, then one line each in
+  `$OFFICE_CONFIG_DIR/mounts` (`~` allowed, read-only unless the line ends in
+  `:rw`), and they arrive at the next `run.sh`. Sort them for the person into
+  what can be copied as it is and what holds a login: a login file is made on
+  the host by the person (a new token, a new key), never copied by you, and
+  stays only on the host, mounted read-only.
 
 Once copied, look through what arrived (read-only here) and list what will not
 work and why.

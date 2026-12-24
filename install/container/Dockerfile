@@ -20,10 +20,19 @@ COPY office-cron.py /usr/local/bin/office-cron
 COPY tmux.conf /etc/tmux.conf
 RUN chmod +x /usr/local/bin/office-entrypoint /usr/local/bin/office-setup /usr/local/bin/security /usr/local/bin/office-cron
 
+# the optional tools picked in <config folder>/tools (run.sh passes them; the list and what each needs in tools.sh)
+ARG TOOLS=""
+# where playwright keeps its browsers: one place every user reads, not root's cache
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
+COPY tools.sh /tmp/tools.sh
+RUN TOOLS="$TOOLS" bash /tmp/tools.sh && rm /tmp/tools.sh
+
 # the node image's own non-root user; its home is a volume (login, ~/.claude, desk cards)
 # HOME is the host user's own path (run.sh passes it), so paths in their rules, hooks and memory hold here too;
 # made here, owned by node, so the volume mounted on it starts writable
 ARG HOST_HOME=/home/node
+# your own commands, from ~/.claude/bin when you have one (run.sh mounts it)
+ENV PATH=$HOST_HOME/.claude/bin:$PATH
 # your user and group ids on a Linux host (run.sh passes them), so mounted files read as yours; -o: a Mac's group 20
 # or a taken id is fine
 ARG HOST_UID=1000

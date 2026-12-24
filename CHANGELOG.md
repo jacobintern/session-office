@@ -193,6 +193,18 @@ under **Unreleased**.
 
 ### Fixed
 
+- A desk whose session had ended stayed on the page after the container restarted: process ids start over there,
+  and `kill -0` took the old id for alive when it now named another process or a thread. A pid now counts only
+  when it is a process that started before the desk; an /exit from the page no longer ends such an unrelated process.
+- `install/container/security.py` is executable: linked as `security` on a Linux
+  host, as `run.sh` says to, it failed with "Permission denied".
+- Container edition: a picture or file pasted on the page reached the session as a path with nothing there. The
+  bridge decoded it with macOS's `base64 -D -o`, which Linux refuses; it now decodes with `base64 -d`, and says so
+  when that fails.
+- Container edition: after the login the bridge waited for the login session's `/exit`, which nothing asked for;
+  it restarts once bypass mode is accepted. The setup helper comes back after a container restart until it says
+  it is done, and a bridge restart no longer opens a second one. The first-run steps sit as a card above the
+  office instead of covering it, and the settings say only the folders `run.sh` mounts can be picked.
 - Container, first start: the bridge is restarted after the login only once office-setup is over. It used to restart as soon as the credentials were written, before Claude Code asked about bypass mode, so the new bridge asked again and waited there. The login session office-setup opens no longer takes a desk (`CLAUDE_OFFICE_OFF=1`), so it does not tick the page's first-session step.
 
 - The office moved to another computer or a container keeps its to-dos: the first bridge on a computer with no to-do files writes every desk's to-do file back from the page's copy (a computer that has any is left as it is, since a file gone there was removed on purpose). Before, a session there saw none of its desk's to-dos, and a lead taking over or a conversation carried on copied nothing.
@@ -299,6 +311,14 @@ under **Unreleased**.
 
 ### Added
 
+- Container edition: common tools by name, in `~/.config/session-office/tools` (`codex gh glab uv kubectl docker
+  playwright dotnet ssh`), asked on the first start and built into the image; `docker` brings the host's Docker
+  socket with it. A Dockerfile of your own is left for anything else.
+- Container edition: your own commands in `~/.claude/bin` come in read-only and are on PATH, as rules and hooks
+  that call them expect.
+- `install/linux/install.sh`: the office straight on Linux or in WSL, with no container. The sessions run in tmux
+  windows on the machine and see all of it; cron keeps the bridge running, and the first run opens Claude Code for
+  the login. The setup helper opens only in the container, whose steps it gives.
 - Container, first start: a setup helper. Once the bridge is up on a new office, it opens a desk, 設定小幫手 / Setup helper, that takes you through the rest of the setup on the page, one part at a time: the folders (and which are mounted), Codex (its link and code on the page), Jira (site and email on the page, the token only in a terminal), your rules, skills and memory from another computer, and the passwords skills read. `office-setup` on the first start now asks only for the Claude login (`office-setup jira` / `codex` still work).
 
 - Getting started on the empty office floor: until the first session sits down, the page lists the steps (download, start with `run.sh` or `install.sh`, the Claude login, the feature setup, the first session), and ticks each one itself as the bridge comes up, the setup is saved and a desk appears. The header says the bridge is not connected yet, not that it is down, until it first connects.

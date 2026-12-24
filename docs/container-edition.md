@@ -78,7 +78,8 @@ Copy what fits from `install/container/examples`:
 
 | file | what it does |
 |---|---|
-| `Dockerfile` | built `FROM session-office` after the base image: the tools. The example adds gh and the Codex CLI, with glab and a browser for Playwright commented out |
+| `tools` | the common tools built into the image, by name (`codex gh glab uv kubectl docker playwright dotnet ssh`, what each is in `install/container/tools.sh`); asked on the first start |
+| `Dockerfile` | built `FROM session-office` after the base image: anything the `tools` list does not cover (a database client…) |
 | `mounts` | the files and folders those tools keep their logins in, one per line (`~` allowed, `#` starts a comment), mounted at the same path: read-only, or read-write with `:rw` (a CLI that refreshes its own token, like `~/.codex`). A path that is not on your computer is skipped and said so |
 | `env` | `KEY=value` lines handed to the container (`docker --env-file`) |
 | `keychain` | keychain items the sessions read with `security find-generic-password` (as skills that use a CI token or a database password do), one `service account` per line (a Tab between them when either holds spaces; otherwise the last word is the account): read from the macOS keychain on each start and handed over as variables, never written to a file. The container's own `security` command answers `find-generic-password` from them the way macOS does (`-w` for the secret, the item's account and service without it, exit 44 when it is not there), so those skills work unchanged |
@@ -111,21 +112,22 @@ The container is where the sessions work, so their tools must be there:
   at the same path; `OFFICE_OUTBOX` changes it). There is no clipboard in the
   container, nor on a Mac any more: text to paste comes in a code block with a
   複製 button on the page.
-- **Tools** (git is there; gh, dotnet, a database client…) go into your own
-  `Dockerfile`, and their logins in through `mounts` or `env` (see above). The
+- **Tools** (git is there): the common ones by name in `tools` (gh, glab,
+  Codex, uv, kubectl, docker, playwright, dotnet, ssh), anything else in your own
+  `Dockerfile`; their logins come in through `mounts` or `env` (see above). The
   macOS keychain is not reachable.
 - **Docker inside** (tests that run `docker compose`): `/var/run/docker.sock`
-  in `mounts` gives the sessions this computer's Docker (`run.sh` adds the
-  container's user to the socket's group), and the example `Dockerfile`
-  installs the CLI and compose. Since the paths are the host's, what a compose
-  file mounts from the project resolves on the host too. The example also
+  in `mounts`, or `docker` in `tools`, gives the sessions this computer's Docker
+  (`run.sh` adds the container's user to the socket's group), and `docker` in
+  `tools` installs the CLI and compose. Since the paths are the host's, what a compose
+  file mounts from the project resolves on the host too. The example `Dockerfile`
   makes `/bin/sh` bash, as on a Mac: scripts run with `sh` that use `[[ ]]`,
   `**` or `$RANDOM` stop under Debian's dash (2026-12-14: a .NET repo's
   `mr-test.sh` passed its 202 tests in the container, exit status as on the
   Mac).
 - **Claude in Chrome** talks to the host's Chrome and does not reach in.
-- **Codex** is on when your own `Dockerfile` adds its CLI (and `mounts` its
-  login, `~/.codex:rw`); off otherwise.
+- **Codex** is on when `tools` has `codex` (and its login is in the container,
+  or `mounts` brings `~/.codex:rw`); off otherwise.
 
 So it suits Linux and Windows users, and anyone who wants their sessions
 boxed in. A Mac user keeps the iTerm2 edition.
