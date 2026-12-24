@@ -69,7 +69,7 @@ See [docs/token-cost.md](docs/token-cost.md).
 |---|---|---|---|
 | macOS + [iTerm2](https://iterm2.com), or Docker | yes | free | the bridge runs in an iTerm2 tab, kept alive by launchd; with Docker (Linux, Windows, or a Mac) see *Container edition* instead |
 | A claude.ai plan with Claude Code: Pro, Max, Ultra, Team or Enterprise | yes | **paid** — the Free plan has no Claude Code, no artifact database (`db`), and cannot publish from Claude Code | `claude --version` (tested on 2.1.311) |
-| node | yes | free | `node -v`; draws the default characters (Pipoya's pack is optional, see *Sprites*) |
+| node | mac and linux editions | free | `node -v` (the container edition needs none on the computer) |
 | Jira Cloud API token | no | your own Jira account | for the Jira column |
 | Codex CLI | no | your own ChatGPT plan with Codex | for the Codex secretary |
 
@@ -90,7 +90,7 @@ Three steps, on the computer the office runs on (macOS, Linux, or Windows in WSL
    git clone https://github.com/jacobintern/session-office.git && cd session-office && install/setup.sh
    ```
 
-   It logs you in to Claude Code if you are not, draws default characters into
+   It logs you in to Claude Code if you are not, copies default characters into
    `page/chars/` (see *Sprites* for Pipoya's nicer ones), and opens a Claude
    Code session, the setup helper (`install/setup-helper.md`), which publishes
    your page and asks which edition, which folders and which tools you want.
@@ -268,9 +268,10 @@ Only `jira.site`, `codex`, `tutor`, `analyst`, `city` and `newSessionDirs` reach
 
 ## Sprites
 
-`install/setup.sh` draws a default set of plain pixel people into
-`page/chars/` with `install/default-sprites.mjs`: they are this repository's
-own, under its license.
+`install/setup.sh` copies a default set of plain pixel people from
+`page/default-chars/` into `page/chars/` (drawn by
+`install/default-sprites.mjs`): they are this repository's own, under its
+license.
 
 For nicer ones, use Pipoya's free pack, **PIPOYA FREE RPG Character Sprites
 32x32** (https://pipoya.itch.io/pipoya-free-rpg-character-sprites-32x32). Its

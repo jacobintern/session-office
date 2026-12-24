@@ -326,7 +326,7 @@ under **Unreleased**.
 
 ### Added
 
-- Default character sprites (`install/default-sprites.mjs`), plain pixel
+- Default character sprites (`page/default-chars`, drawn by `install/default-sprites.mjs`), plain pixel
   people under this repository's license, so an office works without
   Pipoya's pack; `install/build-sprites.mjs` still makes Pipoya's.
 

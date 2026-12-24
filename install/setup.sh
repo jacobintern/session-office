@@ -4,8 +4,8 @@
 #   git clone https://github.com/jacobintern/session-office.git && cd session-office && install/setup.sh
 #
 # 1. Checks Claude Code is installed, and logs you in to it here if you are not.
-# 2. Draws the default characters into page/chars when there are none (install/default-sprites.mjs;
-#    install/build-sprites.mjs makes nicer ones from Pipoya's pack).
+# 2. Copies the default characters (page/default-chars, drawn by install/default-sprites.mjs) into page/chars when
+#    there are none (install/build-sprites.mjs makes nicer ones from Pipoya's pack).
 # 3. Opens a Claude Code session, the setup helper, which publishes your page and asks which edition, folders and
 #    tools you want (install/setup-helper.md). It writes the answers to $conf/setup-plan and you type /exit.
 # 4. Runs the installer that plan names, here, where anything it asks (the bypass-permissions question, Jira's
@@ -30,11 +30,10 @@ if ! claude auth status >/dev/null 2>&1; then
   claude auth status >/dev/null 2>&1 || { echo "Still not logged in: run this again once you are."; exit 1; }
 fi
 echo "Logged in."
-command -v node >/dev/null || { echo "Node.js is needed (https://nodejs.org): install it and run this again."; exit 1; }
 
 say "Characters"
 if ls "$repo/page/chars/"*.png >/dev/null 2>&1; then echo "page/chars has characters already: kept."
-else node "$here/default-sprites.mjs" "$repo/page/chars"; fi
+else mkdir -p "$repo/page/chars" && cp "$repo/page/default-chars/"*.png "$repo/page/chars/" && echo "The default characters are in page/chars."; fi
 
 mkdir -p "$conf"
 if [ ! -s "$plan" ]; then
@@ -61,13 +60,15 @@ case $EDITION in
     command -v docker >/dev/null || { echo "Docker is not installed: install it and run this again (the plan is kept)."; exit 1; }
     [ -n "$TOOLS" ] && [ ! -e "$conf/tools" ] && printf '%s\n' "$TOOLS" > "$conf/tools"
     [ -e "$conf/tools" ] || : > "$conf/tools"
-    OFFICE_CONFIG_DIR="$conf" "$here/container/run.sh" "$URL" "${folders[@]}"
+    OFFICE_CONFIG_DIR="$conf" "$here/container/run.sh" "$URL" ${folders[@]+"${folders[@]}"}
     [ "$JIRA" = yes ] && docker exec -it "${OFFICE_CONTAINER:-session-office}" office-setup jira ;;
   mac)
+    command -v node >/dev/null || { echo "Node.js is needed (https://nodejs.org): install it and run this again (the plan is kept)."; exit 1; }
     OFFICE_URL="$URL" "$here/install.sh"
     [ "$JIRA" = yes ] && "$here/install.sh" --jira ;;
   linux)
-    zsh "$here/linux/install.sh" "$URL" "${folders[@]}" ;;
+    command -v node >/dev/null || { echo "Node.js is needed (https://nodejs.org): install it and run this again (the plan is kept)."; exit 1; }
+    zsh "$here/linux/install.sh" "$URL" ${folders[@]+"${folders[@]}"} ;;
   *) echo "The plan's EDITION is '$EDITION': container, mac or linux. Fix $plan and run this again."; exit 1 ;;
 esac
 

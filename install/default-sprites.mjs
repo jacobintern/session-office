@@ -4,6 +4,9 @@
 //
 //   node install/default-sprites.mjs [out dir, default page/chars]
 //
+// Its output is kept in page/default-chars, which install/setup.sh copies, so a computer with no node gets them too:
+// after changing this file, run it with page/default-chars and commit the PNGs.
+//
 // Each sheet is 96x128: 3 columns (step, stand, step) x 4 rows (down, left, right, up) of 32x32 frames.
 // c00.png is you, k00.png the Codex secretary; p-female (91 sheets), p-school (134), p-enemy (35) and p-soldier
 // (28) are columns of sheets the sessions draw from, where the page also takes school 128 as the English tutor,
