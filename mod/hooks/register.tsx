@@ -2163,7 +2163,7 @@ async function heartbeat($: EngineInterface) {
   if (!toolStatus || Date.now() - toolStatus.at > 600_000 || configRaw !== toolsConfigRaw) { toolsConfigRaw = configRaw; await checkTools($) }
   if (cfg.codex !== false) await serveCodexLogin($)
   // what the page needs from the config (never the Jira email or token); setupAt null opens the page's first-run setup
-  const pub = JSON.stringify({ setupAt: 'setupAt' in cfg ? cfg.setupAt ?? null : 1, edition: terminal === 'tmux' ? 'container' : 'mac', language: cfg.language ?? 'zh-TW', jiraSite: cfg.jira?.site ?? null, codex: cfg.codex !== false, tutor: cfg.tutor !== false, analyst: cfg.analyst !== false, city: cfg.city ?? null, newSessionDirs: (cfg.newSessionDirs ?? []).map(d => d.replace(/^~(?=\/|$)/, home)), mountedDirs: await mounted($), rejectedDirs, tools: toolStatus ? { codex: toolStatus.codex, jira: toolStatus.jira } : null })
+  const pub = JSON.stringify({ setupAt: 'setupAt' in cfg ? cfg.setupAt ?? null : 1, edition: terminal === 'tmux' ? 'container' : 'mac', language: cfg.language ?? 'zh-TW', jiraSite: cfg.jira?.site ?? null, jiraEmailSet: !!cfg.jira?.email, codex: cfg.codex !== false, tutor: cfg.tutor !== false, analyst: cfg.analyst !== false, city: cfg.city ?? null, newSessionDirs: (cfg.newSessionDirs ?? []).map(d => d.replace(/^~(?=\/|$)/, home)), mountedDirs: await mounted($), rejectedDirs, tools: toolStatus ? { codex: toolStatus.codex, jira: toolStatus.jira } : null })
   if (pub !== configPublished && (await putMeta($, 'config', JSON.parse(pub)))) configPublished = pub
   // the page's 中 / EN switch, for the sessions' reply language and headings (readUiLang)
   try {
@@ -2279,12 +2279,25 @@ async function applySetup($: EngineInterface) {
       : k === 'language' ? v === 'zh-TW' || v === 'en'
       : typeof v === 'boolean') file[k] = k === 'city' ? { lat: Number((v as { lat: unknown }).lat), lng: Number((v as { lng: unknown }).lng) } : v
   }
+  // Jira's site and email from Settings (2026-12-24: for people setting up for the first time); the API token never
+  // comes through the page: it stays in the token file on this computer. An empty site disconnects Jira.
+  const j = d.jira as { site?: unknown; email?: unknown } | null | undefined
+  if (j && typeof j === 'object' && typeof j.site === 'string') {
+    const site = j.site.trim().replace(/\/+$/, '')
+    const email = typeof j.email === 'string' ? j.email.trim() : ''
+    const old = file.jira as { email?: string; tokenFile?: string } | null | undefined
+    if (!site) file.jira = null
+    else if (/^https:\/\/[\w.-]+(\/[\w./-]*)?$/.test(site) && (/^[^\s@]+@[^\s@]+$/.test(email) || (!email && old?.email)))
+      file.jira = { site, email: email || old!.email, tokenFile: old?.tokenFile ?? '~/.jira_api_token' }
+  }
   file.setupAt = at
   if ((await $.fs.read(path).catch(() => raw)) !== raw) continue
   await $.fs.write(path, JSON.stringify(file, null, 2) + '\n')
   break
   }
   await loadConfig($)
+  if (typeof (d.jira as { email?: unknown } | null)?.email === 'string')   // the email stays in config.json, not on the page
+    await adCall($, { action: 'update', url: OFFICE_URL, collection: 'meta', doc_id: 'setup', data: { jira: { email: { __delete__: true } } }, ...(doc.version !== undefined ? { if_version: doc.version } : {}) })
   logEvent($, 'setup', rejectedDirs.length ? { rejectedDirs } : {})
 }
 

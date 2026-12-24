@@ -338,6 +338,10 @@ under **Unreleased**.
 - Log in to Codex from the page: Settings has a button while Codex is not
   logged in; the bridge starts `codex login --device-auth` and shows its link
   and one-time code, so a phone can finish it, no terminal needed.
+- Jira's site and email can be set in the page's Settings, for people setting
+  up for the first time; the bridge writes them into config.json and takes the
+  email back off the page. The API token never goes through the page: it is
+  saved on the computer, and the tool check says what to run when it is not.
 - Container edition: a folder `run.sh` did not mount is refused with a reason
   that says so, in Settings (the page, and the bridge drops it), for a new
   session and for a Codex question; Settings lists the mounted folders.
