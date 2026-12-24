@@ -5,6 +5,7 @@
 #   run.sh <published page URL> [project folder ...]   first start (default: the current folder)
 #   run.sh [project folder ...]                          later starts (keeps the login and desk cards; folders as last time)
 #   run.sh <another page URL> [folder ...]             a later start on another page (same login and desk cards)
+#   run.sh --add <folder ...>                          a later start with these folders added to last time's
 # A file you ask a session for lands in ~/SessionOffice/交件 (OFFICE_OUTBOX to change it), as on a Mac.
 # Your own additions stay on this computer, in ~/.config/session-office (OFFICE_CONFIG_DIR to change it), never in
 # this repo; examples in install/container/examples:
@@ -34,13 +35,17 @@ repo=$(cd "$here/../.." && pwd)
 name=${OFFICE_CONTAINER:-session-office}
 real() { python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1"; }
 
-url=''
+url='' add=''
 case ${1:-} in https://*) url=$1; shift ;; esac
+# --add: the folders join last time's instead of replacing them (2026-12-24: a run with new folders dropped the old)
+[ "${1:-}" = --add ] && { add=1; shift; [ $# -gt 0 ] || { echo "run.sh --add <folder ...>: name the folders to add." >&2; exit 2; }; }
 conf=${OFFICE_CONFIG_DIR:-$HOME/.config/session-office}
 # the folders, remembered for later starts
 list="$conf/$name.folders"
 mkdir -p "$conf"
-if [ $# -gt 0 ]; then for f in "$@"; do real "$f"; done > "$list"
+if [ -n "$add" ]; then
+  for f in "$@"; do r=$(real "$f"); grep -qxF "$r" "$list" 2>/dev/null || echo "$r" >> "$list"; done
+elif [ $# -gt 0 ]; then for f in "$@"; do real "$f"; done > "$list"
 elif [ ! -s "$list" ]; then real "$PWD" > "$list"; fi
 folders=()
 while IFS= read -r f; do [ -n "$f" ] && folders+=("$f"); done < "$list"
@@ -67,6 +72,7 @@ tz=${TZ:-$(readlink /etc/localtime 2>/dev/null | sed -n 's|.*/zoneinfo/||p')}
 tz=${tz:-$(cat /etc/timezone 2>/dev/null)}
 # the name a second bridge on the same page is shown by (the container's own hostname is a random id)
 args+=(-e CLAUDE_OFFICE_HOST="$name@$(hostname -s)")
+args+=(-e GIT_CONFIG_SYSTEM="$HOME/.claude/office/gitconfig")
 args+=(-e TZ="${tz:-UTC}" -e OFFICE_FOLDERS="$(printf '%s\n' "${folders[@]}")")
 if [ -n "$url" ]; then args+=(-e OFFICE_URL="$url"); fi
 # The folders above a mount in the home volume (~/.config for ~/.config/gh) are made by Docker as root, and then
@@ -112,6 +118,9 @@ if [ -f "$conf/env" ]; then args+=(--env-file "$conf/env"); fi
 # office-cron reads crontab every minute, so a password or a job changed here applies with no restart
 args+=(-v "$(real "$conf"):$conf:ro" -e OFFICE_CONFIG_DIR="$conf")
 inside+=("$conf")
+# the project folders too: Docker makes a missing parent (~/projects) as root, and a session then cannot clone a new
+# repository beside the folder (2026-12-24, the first install's feedback; the same as ~/.config on 12-14)
+for f in "${folders[@]}"; do inside+=("$f"); done
 # (~/.local/bin is on PATH only in a login shell: a run over plain ssh would not see the link there)
 if [ "$(uname -s)" != Darwin ] && ! command -v security >/dev/null && [ ! -x "$HOME/.local/bin/security" ]; then
   echo "secrets: to keep passwords and tokens for the sessions, link the same security command here:" >&2
@@ -180,9 +189,19 @@ done
 if [ ${#parents[@]} -gt 0 ]; then
   docker run --rm -u root -v "$name-home:$HOME" --entrypoint sh "$image" -c 'for d; do mkdir -p "$d" && chown node:node "$d"; done' sh "${parents[@]}"
 fi
+# restarting ends every session in the container: say how many first
+n=$(docker exec "$name" tmux list-windows -t office -F '#{window_name}' 2>/dev/null | grep -cvx bridge || true)
+[ "${n:-0}" -gt 0 ] && echo "Restarting $name: its $n open session(s) end (the bridge comes back by itself)."
 docker rm -f "$name" >/dev/null 2>&1 || true
 docker run -d --name "$name" --restart unless-stopped "${args[@]}" "$image"
 echo "Started $name with ${#folders[@]} folder(s): ${folders[*]}"
+# a folder that is not a git repository (and holds none) cannot be compared with its remote: an old copy goes unnoticed
+# (2026-12-24: 83 tests failed on a 12-08 copy before anyone saw it was not a clone)
+for f in "${folders[@]}"; do
+  [ -d "$f/.git" ] && continue
+  ls -d "$f"/*/.git >/dev/null 2>&1 || echo "  note: $f is not a git repository: nothing to tell how old its code is."
+done
+echo "  docker compose with bind mounts (- .:/app) works only inside these folders: this computer's Docker sees nothing else."
 ready=''
 for _ in $(seq 1 60); do if docker exec "$name" test -f "$HOME/.claude/office/config.json" 2>/dev/null; then ready=1; break; fi; sleep 1; done
 # This computer's Claude login, copied in once when the container has none, so there is no second login: from

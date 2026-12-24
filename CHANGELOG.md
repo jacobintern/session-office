@@ -338,6 +338,17 @@ under **Unreleased**.
 - Log in to Codex from the page: Settings has a button while Codex is not
   logged in; the bridge starts `codex login --device-auth` and shows its link
   and one-time code, so a phone can finish it, no terminal needed.
+- Container edition, from the first install's feedback: the project folders'
+  parent folders are the user's (a repository can be cloned beside them); git
+  uses glab's and gh's logins, and with no private key in ~/.ssh git@ addresses
+  go over HTTPS (a file of the office's own, not ~/.gitconfig);
+  `run.sh --add <folder>` adds folders instead of replacing the list, and says
+  how many sessions a restart ends; run.sh notes a folder that is not a git
+  repository and where `docker compose` bind mounts work; the checkup checks
+  each folder's repository and branch, and git's reach; the setup helper
+  suggests mounting the folder that holds the repositories.
+- Container edition: playwright-cli's Chrome starts (PLAYWRIGHT_MCP_SANDBOX=false:
+  its sandbox cannot start in a container).
 - A checkup desk: Settings has a 健檢 button that opens a session to check this
   computer (`office-setup check`, each tool in `tools` installed and logged in,
   each `mounts` path readable) and, when the config folder has a `checks.md`,

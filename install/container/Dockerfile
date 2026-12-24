@@ -49,6 +49,9 @@ ENV LANG=C.UTF-8 \
     LC_ALL=C.UTF-8 \
     CLAUDE_OFFICE_TERMINAL=tmux \
     DISABLE_AUTOUPDATER=1 \
-    CLAUDE_CODE_PLUGIN_DIRS=/opt/session-office/mod
+    CLAUDE_CODE_PLUGIN_DIRS=/opt/session-office/mod \
+    PLAYWRIGHT_MCP_SANDBOX=false
+# playwright-cli's Chrome: its sandbox cannot start in a container (setuid sandbox: failed to move to new namespaces),
+# and the container is the box around it (2026-12-24, found by the checkup desk)
 
 ENTRYPOINT ["/usr/local/bin/office-entrypoint"]

@@ -2047,8 +2047,14 @@ const CHECKUP_TASK = `Check this Session Office computer and report, without cha
    browser, ssh is the \`ssh\` client, docker is \`docker ps\` reaching the computer's Docker) and, for glab, gh and
    codex, logged in; for each line of \`mounts\`, check the path is there and readable (writable where the line ends
    in :rw).
-3. If that folder has checks.md, do every check it lists, the way it says.
-4. Report one table: what was checked, ✓ or ✗, and for each ✗ what is missing and how to fix it. Fix nothing yourself.`
+3. Each project folder (OFFICE_FOLDERS in the container edition, else the folders in ~/.claude/office/config.json
+   newSessionDirs), and each git repository directly in it: is it a git repository, on which branch, how many
+   commits behind its upstream after \`git fetch\` (a fetch that fails: say why). A folder that is not a repository
+   and holds none: say its code cannot be compared with any remote. In the container edition, also check that
+   git reaches each GitLab/GitHub host glab or gh is logged in to (\`git ls-remote\` on one of the repositories), and
+   when ~/.ssh has no id_* key, that git@ addresses are rewritten to HTTPS (\`git config --get-regexp insteadof\`).
+4. If that folder has checks.md, do every check it lists, the way it says.
+5. Report one table: what was checked, ✓ or ✗, and for each ✗ what is missing and how to fix it. Fix nothing yourself.`
 
 async function openRequestedSessions($: EngineInterface) {
   const found = await adCall($, { action: 'query', url: OFFICE_URL, collection: REQUESTS, query: { where: [['status', '==', 'pending']], limit: 20 } })

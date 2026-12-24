@@ -47,6 +47,32 @@ JS
 # scheduled jobs (~/.config/session-office/crontab on the host, read every minute)
 office-cron >>"$office/cron.log" 2>&1 &
 
+# git through glab's and gh's logins (2026-12-24, the first install's feedback: glab was logged in, git clone still asked
+# for a password, and submodules with git@ addresses failed): for each host they are logged in to, git asks them for
+# the password, and with no private key in ~/.ssh a git@host: address goes over HTTPS instead. Kept in a file of the
+# office's own (GIT_CONFIG_SYSTEM), never in your ~/.gitconfig; written again every minute, for a login made later.
+# (run.sh sets it for the whole container, docker exec shells too)
+export GIT_CONFIG_SYSTEM="${GIT_CONFIG_SYSTEM:-$office/gitconfig}"
+git_logins() {
+  local out='' h key=''
+  local keys=("$HOME"/.ssh/id_*(N)); (( $#keys )) && key=1
+  if command -v glab >/dev/null && [ -f "$HOME/.config/glab-cli/config.yml" ]; then
+    for h in $(awk '/^hosts:/ {on=1; next} on && /^[^ ]/ {on=0} on && /^    [^ #][^ ]*:$/ {sub(/^ +/, ""); sub(/:$/, ""); print}' "$HOME/.config/glab-cli/config.yml"); do
+      out+="[credential \"https://$h\"]\n\thelper = !glab auth git-credential\n"
+      [ -n "$key" ] || out+="[url \"https://$h/\"]\n\tinsteadOf = git@$h:\n\tinsteadOf = ssh://git@$h/\n"
+    done
+  fi
+  if command -v gh >/dev/null && [ -f "$HOME/.config/gh/hosts.yml" ]; then
+    for h in $(awk '/^[^ #][^ ]*:$/ {sub(/:$/, ""); print}' "$HOME/.config/gh/hosts.yml"); do
+      out+="[credential \"https://$h\"]\n\thelper = !gh auth git-credential\n"
+      [ -n "$key" ] || out+="[url \"https://$h/\"]\n\tinsteadOf = git@$h:\n\tinsteadOf = ssh://git@$h/\n"
+    done
+  fi
+  local now; now=$(print -n -- "$out")
+  [ "$now" = "$(cat "$GIT_CONFIG_SYSTEM" 2>/dev/null)" ] || print -rn -- "$now" > "$GIT_CONFIG_SYSTEM"
+}
+git_logins
+
 bridge="cd ${(q)first} && CLAUDE_OFFICE_BRIDGE=1 claude --dangerously-skip-permissions"
 tmux new-session -d -s office -n bridge "$bridge"
 # a bridge started with no login yet waits on Claude Code's first-run screens (theme, login) and stays there after
@@ -57,6 +83,7 @@ echo "Session Office is up. Attach with: docker exec -it <container> tmux attach
 # A bridge started before the first login (the marker above, or bridge.json saying it has no artifact tools) is
 # started again once, after the login.
 while sleep 60; do
+  git_logins
   tmux has-session -t office 2>/dev/null || tmux new-session -d -s office -n bridge "$bridge"
   # once the login is done and bypass mode accepted: the login writes the credentials before Claude Code asks about
   # bypass mode, so a bridge started then asks it again and waits there; the answer lands in settings.json, or

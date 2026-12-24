@@ -36,8 +36,12 @@ the `pages` guide first if this server asks for it. Keep its URL.
    - `mac`: macOS with iTerm2. The sessions run in iTerm2 tabs and see everything on this Mac.
    - `container`: Docker on any system. The sessions run in a box that sees only the folders you list.
    - `linux`: Linux or WSL with tmux, no Docker. The sessions see everything on this machine.
-2. **Folders** (container and linux): the project folders the sessions work in. Suggest the folders under
-   `~/projects` or `~/Projects` that hold git repositories. Only these are visible in the container edition.
+2. **Folders** (container and linux): the project folders the sessions work in. For the container edition suggest
+   the folder that holds the repositories (`~/projects` or `~/Projects`) rather than single repositories: only
+   the listed folders are visible in it, a repository cloned anywhere else lives in the container alone, and
+   `docker compose` with a bind mount (`- .:/app`) works only inside these folders, since it uses this computer's
+   Docker, which sees only them. A folder added later needs `install/container/run.sh --add <folder>` and a
+   restart, which ends the sessions.
 3. **Tools** (container only): which of `codex gh glab uv kubectl docker playwright dotnet ssh` to build in.
    Suggest the ones already installed on this computer (`command -v`). Say plainly that `docker` gives the
    sessions as much power over this computer as root.
