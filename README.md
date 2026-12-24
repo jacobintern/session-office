@@ -69,7 +69,7 @@ See [docs/token-cost.md](docs/token-cost.md).
 |---|---|---|---|
 | macOS + [iTerm2](https://iterm2.com), or Docker | yes | free | the bridge runs in an iTerm2 tab, kept alive by launchd; with Docker (Linux, Windows, or a Mac) see *Container edition* instead |
 | A claude.ai plan with Claude Code: Pro, Max, Ultra, Team or Enterprise | yes | **paid** — the Free plan has no Claude Code, no artifact database (`db`), and cannot publish from Claude Code | `claude --version` (tested on 2.1.311) |
-| Pipoya's sprite pack + node | yes, once | free (the pack may not be redistributed) | see *Sprites* |
+| node | yes | free | `node -v`; draws the default characters (Pipoya's pack is optional, see *Sprites*) |
 | Jira Cloud API token | no | your own Jira account | for the Jira column |
 | Codex CLI | no | your own ChatGPT plan with Codex | for the Codex secretary |
 
@@ -81,21 +81,47 @@ fix for anything that fails.
 
 ## Install
 
-1. Get the repository and install the mod:
+Three steps, on the computer the office runs on (macOS, Linux, or Windows in WSL):
+
+1. Install [Claude Code](https://claude.com/claude-code), and Docker if you want the container edition.
+2. Run:
 
    ```sh
-   git clone git@github.com:jacobintern/session-office.git && cd session-office
+   git clone https://github.com/jacobintern/session-office.git && cd session-office && install/setup.sh
+   ```
+
+   It logs you in to Claude Code if you are not, draws default characters into
+   `page/chars/` (see *Sprites* for Pipoya's nicer ones), and opens a Claude
+   Code session, the setup helper (`install/setup-helper.md`), which publishes
+   your page and asks which edition, which folders and which tools you want.
+   When it says it is done, type `/exit`: the same terminal then runs the
+   installer for that edition, and anything it asks (accepting bypass
+   permissions, Jira's token) you type there, never through the helper.
+3. Open the page it prints. Settings opens on the first visit; then start a
+   `claude` session in one of your folders and it walks in.
+
+The editions:
+
+| edition | the sessions run in | they see | installer |
+|---|---|---|---|
+| `mac` | iTerm2 tabs, kept alive by launchd | everything on the Mac | `install/install.sh` |
+| `container` | tmux windows in one Linux container | only the folders you list | `install/container/run.sh` (*Container edition*) |
+| `linux` | tmux windows on the machine (Linux or WSL) | everything on the machine | `install/linux/install.sh` (*Straight on Linux or WSL*) |
+
+`install/setup.sh` again picks up where it stopped (the answers are kept in
+`~/.config/session-office/setup-plan`; delete it to be asked again). Each
+installer also runs on its own, as below.
+
+### The Mac installer by hand
+
+1. Install the mod:
+
+   ```sh
    claude plugin marketplace add jacobintern/session-office
    claude plugin install office@session-office
    ```
 
-2. Build the sprites (see *Sprites*):
-
-   ```sh
-   node install/build-sprites.mjs ~/Downloads/"PIPOYA FREE RPG Character Sprites 32x32.zip"
-   ```
-
-3. Publish your own copy of the page. Everyone needs their own: the page's
+2. Publish your own copy of the page. Everyone needs their own: the page's
    database holds your sessions. In a Claude Code session started in this
    folder, paste:
 
@@ -103,18 +129,14 @@ fix for anything that fails.
    > `user` and `sample` capabilities, and publish every file in `page/chars/` alongside it
    > at `chars/<file name>`. Give me the artifact's URL.
 
-4. Run the installer. It asks for the page's URL and whether to connect Jira
-   (the Jira email and token stay on your computer):
+3. Run the installer. It asks for the page's URL (or takes `OFFICE_URL`) and
+   whether to connect Jira (the Jira email and token stay on your computer):
 
    ```sh
    ./install/install.sh          # --no-launchd to skip the LaunchAgent, --jira to set Jira later, --uninstall to remove it
    ```
 
-   The optional features (Codex secretary, English tutor, usage analyst, city,
-   folders for new sessions) are picked on the page: it opens Settings on your
-   first visit, and ⚙ in the header opens it again.
-
-5. Wait for the bridge (nothing to start by hand). Within a minute the watchdog opens an iTerm2 tab running
+4. Wait for the bridge (nothing to start by hand). Within a minute the watchdog opens an iTerm2 tab running
    the bridge. The first time, macOS and Claude Code ask three things; the
    bridge stays down until all three are answered:
    - macOS: allow the watchdog to control iTerm2 (Automation);
@@ -124,8 +146,8 @@ fix for anything that fails.
    From then on the watchdog keeps the bridge up without you: it launches iTerm2 when it is not
    running (after a reboot), and replaces a bridge that has not synced for 3 minutes (stuck on a dialog).
 
-6. Check: `./install/install.sh --check` in a shell, or `/office doctor` in any
-   session. Then open a new `claude` session: it shows up at a desk on the page.
+5. Check: `./install/install.sh --check` in a shell, or `/office doctor` in any
+   session.
 
 ## Container edition
 
@@ -145,8 +167,11 @@ leaves them running. Design notes and the details:
    It runs with your own `HOME` path and mounts each folder where it is on
    your computer, with your rules, skills, hooks and settings from `~/.claude`
    (read-only) and the projects' memory, so sessions in it work as they do
-   outside. On the first start it runs `office-setup` in your terminal: the
-   Claude login, Jira, and the Codex login.
+   outside. On the first start it copies this computer's Claude login into the
+   container (from `~/.claude/.credentials.json`, or the macOS keychain), so
+   there is no second login, and runs `office-setup` in your terminal for what
+   is left: accepting bypass permissions once (or the whole login when this
+   computer has none).
 3. From then on:
 
    | to | run |
@@ -198,9 +223,6 @@ the container edition above keeps them apart from the machine instead.
    with no arguments puts a new version of the mod live; `--uninstall` takes it
    all off again (config and desk cards stay).
 
-The setup helper desk is the container edition's: here Codex, Jira and your
-own tools are set up as on any machine.
-
 ## Updating
 
 After `git pull`, each part updates on its own:
@@ -246,12 +268,17 @@ Only `jira.site`, `codex`, `tutor`, `analyst`, `city` and `newSessionDirs` reach
 
 ## Sprites
 
-Characters come from Pipoya's free pack, **PIPOYA FREE RPG Character Sprites
+`install/setup.sh` draws a default set of plain pixel people into
+`page/chars/` with `install/default-sprites.mjs`: they are this repository's
+own, under its license.
+
+For nicer ones, use Pipoya's free pack, **PIPOYA FREE RPG Character Sprites
 32x32** (https://pipoya.itch.io/pipoya-free-rpg-character-sprites-32x32). Its
-license allows use and editing but not redistribution, so the images are not
-in this repository. Download the pack (free, from the link above), then build
-the page's sprites from it with `install/build-sprites.mjs` (Install, step 2). This writes `page/chars/` (you, the Codex secretary, and four character
-pools); publish those files together with the page.
+license allows use and editing but not redistribution, so those images are not
+in this repository: download the pack, run
+`node install/build-sprites.mjs <the zip>` (it overwrites `page/chars/`: you,
+the Codex secretary, and four character pools), and publish those files to
+your page again at `chars/<file name>`.
 
 ## English tutor
 
@@ -324,5 +351,5 @@ computer are listed as to-dos tagged 〔等你・電腦〕 instead.
 
 ## License
 
-MIT for the code in this repository. The character sprites are Pipoya's and
-follow Pipoya's own terms.
+MIT for the code in this repository, the default character sprites included.
+Sprites you build from Pipoya's pack are Pipoya's and follow Pipoya's own terms.

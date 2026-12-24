@@ -19,7 +19,20 @@ get_config() { node -e 'const c = JSON.parse(require("fs").readFileSync(process.
 
 setup_claude() {
   echo "== Claude"
-  if [ -s "$HOME/.claude/.credentials.json" ]; then echo "Logged in."; return; fi
+  local accepted=''
+  grep -q '"skipDangerousModePermissionPrompt": *true' "$HOME/.claude/settings.json" 2>/dev/null && accepted=1
+  if [ -s "$HOME/.claude/.credentials.json" ] && [ -n "$accepted" ]; then echo "Logged in."; return; fi
+  # the login came over from this computer (run.sh copies it on the first start), but the bypass-permissions question
+  # the bridge runs under is yours to answer, once: without it the bridge waits on that question for ever
+  if [ -s "$HOME/.claude/.credentials.json" ]; then
+    local first; first=$(printf '%s\n' "${OFFICE_FOLDERS:-$HOME}" | head -1)
+    echo "Logged in (with this computer's login). One question is left: the bridge runs with --dangerously-skip-permissions,"
+    echo "and Claude Code asks you to accept that once."
+    if yes_no "Answer it now? (Claude Code opens in $first: accept, then type /exit)"; then
+      (cd "$first" && CLAUDE_OFFICE_OFF=1 claude --dangerously-skip-permissions)
+    fi
+    return
+  fi
   echo "Not logged in: the bridge and the sessions cannot start until you are."
   # in the bridge's folder and mode, so the folder trust and the bypass-permissions question are answered here too,
   # and the bridge starts with nothing left to ask
@@ -85,12 +98,10 @@ case ${1:-all} in
   claude) setup_claude ;;
   jira) setup_jira ;;
   codex) setup_codex ;;
-  # the first start: only the login here; the rest (folders, Codex, Jira, rules and skills from another computer) is
-  # done on the page with the setup helper, a desk the bridge opens once it is up (2026-12-23)
+  # the first start: only the login here; tools, folders, Codex and Jira are set up on this computer before it (the
+  # setup session install/setup.sh opens, or by hand), and the page's own settings take the rest
   all) setup_claude
     echo
-    echo "The rest of the setup (folders, Codex, Jira, your rules and skills from another computer) is done on the page:"
-    echo "once the bridge is up, a desk called 設定小幫手 / Setup helper walks in. Open it and answer its questions."
     echo "Any time later: office-setup jira, office-setup codex, office-setup claude" ;;
   *) echo "Usage: office-setup [claude|jira|codex]"; exit 2 ;;
 esac

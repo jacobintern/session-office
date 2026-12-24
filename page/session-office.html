@@ -706,10 +706,9 @@
       iconPerm: '在 terminal 等你確認權限', iconAsk: '在等你回答', iconReport: '來匯報',
       dbFail: '連不上資料庫。請重新整理頁面，或確認你已登入 claude.ai。', needLogin: '需要登入 claude.ai 才能看到即時狀態。',
       startH: '開始使用：照下面的步驟做，做完的會自動打勾',
-      start1: '<b>準備</b>：電腦裝好 Docker，下載 Session Office：<code>git clone https://github.com/jacobintern/session-office</code>',
-      start2: '<b>啟動</b>：在下載的資料夾裡跑 <code>install/container/run.sh 這一頁的網址 你的專案資料夾</code>（網址在瀏覽器網址列，或分享選單的「複製連結」）。Mac 上用 iTerm2 的話，改跑 <code>install/install.sh</code>。',
-      start3: '<b>登入</b>：同一個終端機接著會帶你登入 Claude：照畫面打開網址、把代碼貼回終端機，登入完打 <code>/exit</code>。一分鐘內上面的「橋接」會亮綠燈。',
-      start4: '<b>選功能、跟設定小幫手聊</b>：橋接連上後，這一頁會跳出「設定」，選好按儲存；同時會有一張「設定小幫手」桌走進來，點它，照它的問題把剩下的設定做完（資料夾、Codex、Jira、從別台電腦搬設定）。',
+      start1: '<b>安裝</b>：電腦裝好 Claude Code（用容器版的話再裝 Docker），在終端機跑：<code>git clone https://github.com/jacobintern/session-office.git &amp;&amp; cd session-office &amp;&amp; install/setup.sh</code>。沒登入 Claude 的話，它會先帶你登入。',
+      start2: '<b>跟安裝小幫手聊</b>：腳本接著開一個 Claude，幫你發佈這一頁，問你用哪一版、哪些資料夾、要裝哪些工具。它說好了就打 <code>/exit</code>，同一個終端機接著安裝，問你一次要不要接受略過權限確認。一分鐘內上面的「橋接」會亮綠燈。',
+      start3: '<b>選功能</b>：橋接連上後，這一頁會跳出「設定」，選好按儲存。',
       start5c: '<b>開第一個 session</b>：按上面的「＋ 新開 session」選資料夾；或在電腦上跑 <code>docker exec -it session-office tmux attach</code>，按 <code>Ctrl+b c</code> 開新視窗，打 <code>claude</code>。它會自己走進來坐下。',
       start5m: '<b>開第一個 session</b>：按上面的「＋ 新開 session」選資料夾，或在 iTerm2 裡任何專案資料夾打 <code>claude</code>。它會自己走進來坐下。',
       noSessions: '還沒有 session 進來。裝好 <code>office</code> mod 的 session 啟動後會自己走進來坐下。', liveBroken: '即時更新中斷（{code}），請重新整理。',
@@ -762,10 +761,9 @@
       iconPerm: 'Waiting for a permission prompt in the terminal', iconAsk: 'Waiting for your answer', iconReport: 'Reporting',
       dbFail: 'Cannot reach the database. Reload the page, or check that you are signed in to claude.ai.', needLogin: 'Sign in to claude.ai to see live status.',
       startH: 'Getting started: follow these steps; each one ticks itself when it is done',
-      start1: '<b>Prepare</b>: install Docker on the computer and download Session Office: <code>git clone https://github.com/jacobintern/session-office</code>',
-      start2: '<b>Start</b>: in that folder run <code>install/container/run.sh this-page-url your-project-folder</code> (the URL is in the address bar, or Copy link in the share menu). On a Mac with iTerm2, run <code>install/install.sh</code> instead.',
-      start3: '<b>Log in</b>: the same terminal then takes you through the Claude login: open the link it shows, paste the code back, then type <code>/exit</code>. Within a minute the bridge light above turns green.',
-      start4: '<b>Pick features, talk to the setup helper</b>: once the bridge is up, this page opens Settings; choose and save. A desk called “Setup helper” walks in too: open it and answer its questions for the rest (folders, Codex, Jira, your setup from another computer).',
+      start1: '<b>Install</b>: install Claude Code (and Docker for the container edition), then in a terminal run <code>git clone https://github.com/jacobintern/session-office.git &amp;&amp; cd session-office &amp;&amp; install/setup.sh</code>. It logs you in to Claude first if you are not.',
+      start2: '<b>Talk to the setup helper</b>: the script then opens a Claude session that publishes this page and asks which edition, folders and tools you want. When it says it is done, type <code>/exit</code>; the same terminal installs and asks you once to accept bypass permissions. Within a minute the bridge light above turns green.',
+      start3: '<b>Pick features</b>: once the bridge is up, this page opens Settings; choose and save.',
       start5c: '<b>Open your first session</b>: press “+ New session” above and pick a folder, or on the computer run <code>docker exec -it session-office tmux attach</code>, press <code>Ctrl+b c</code> for a new window and type <code>claude</code>. It walks in and takes a desk.',
       start5m: '<b>Open your first session</b>: press “+ New session” above and pick a folder, or type <code>claude</code> in iTerm2 in any project folder. It walks in and takes a desk.',
       noSessions: 'No sessions yet. A session with the <code>office</code> mod walks in and takes a desk when it starts.', liveBroken: 'Live updates stopped ({code}); please reload.',
@@ -3671,11 +3669,11 @@
     zh: { title: '設定', introFirst: '歡迎！先選要用哪些選填功能，之後隨時可以從清單裡的「設定」改。', intro: '改完按儲存，橋接一分鐘內套用。', feat: '選填功能',
       codex: 'Codex 秘書', codexH: '在頁面上問 Codex（唯讀）；電腦要裝 Codex CLI，用你自己的 ChatGPT 方案', tutor: '英文小老師', tutorH: '幫你改英文句子', analyst: '用量分析師', analystH: '看 Claude 用量的走勢',
       lang: 'Session 回覆的預設語言（還沒按過右上角中 / EN 時用；按過就跟切換走）', city: '城市（窗外的日出日落）', cityNow: '目前：{lat}, {lng}', dirs: '從頁面開新 session 時可選的資料夾（一行一個）',
-      jira: 'Jira 要在電腦上設定：跑 <code>install/install.sh --jira</code>，帳號和 token 只會存在你的電腦。', jiraBox: '容器版只能選 <code>run.sh</code> 掛進來的資料夾，要加資料夾就在電腦上重跑 <code>run.sh</code>、把資料夾都列上。Jira 和 Codex 跟「設定小幫手」聊著設，或在電腦上跑 <code>docker exec -it &lt;容器名稱&gt; office-setup jira</code>（或 <code>codex</code>）；帳號和 token 只會存在你的電腦。', save: '儲存', saved: '已送出，橋接一分鐘內套用。', failed: '沒存成功：{e}', noDirs: '至少填一個資料夾' },
+      jira: 'Jira 要在電腦上設定：跑 <code>install/install.sh --jira</code>，帳號和 token 只會存在你的電腦。', jiraBox: '容器版只能選 <code>run.sh</code> 掛進來的資料夾，要加資料夾就在電腦上重跑 <code>run.sh</code>、把資料夾都列上。Jira 和 Codex 在電腦上跑 <code>docker exec -it &lt;容器名稱&gt; office-setup jira</code>（或 <code>codex</code>）；帳號和 token 只會存在你的電腦。', save: '儲存', saved: '已送出，橋接一分鐘內套用。', failed: '沒存成功：{e}', noDirs: '至少填一個資料夾' },
     en: { title: 'Settings', introFirst: 'Welcome! Pick the optional features you want; you can change them any time from Settings in the list.', intro: 'Save, and the bridge applies it within a minute.', feat: 'Optional features',
       codex: 'Codex secretary', codexH: 'ask Codex from the page (read-only); needs the Codex CLI and your own ChatGPT plan', tutor: 'English tutor', tutorH: 'corrects your English sentences', analyst: 'Usage analyst', analystH: 'trends in your Claude usage',
       lang: 'Default reply language for sessions (used until someone presses the 中 / EN switch, which decides from then on)', city: 'City (sunrise and sunset outside the window)', cityNow: 'Current: {lat}, {lng}', dirs: 'Folders offered for a new session from the page (one per line)',
-      jira: 'Jira is set up on the computer: run <code>install/install.sh --jira</code>; the account and token stay on your computer.', jiraBox: 'In the container only folders <code>run.sh</code> mounted can be picked: to add one, run <code>run.sh</code> again on the computer with all your folders. Set up Jira and Codex with the Setup helper desk, or on the computer with <code>docker exec -it &lt;container name&gt; office-setup jira</code> (or <code>codex</code>); the account and token stay on your computer.', save: 'Save', saved: 'Sent; the bridge applies it within a minute.', failed: 'Not saved: {e}', noDirs: 'Give at least one folder' },
+      jira: 'Jira is set up on the computer: run <code>install/install.sh --jira</code>; the account and token stay on your computer.', jiraBox: 'In the container only folders <code>run.sh</code> mounted can be picked: to add one, run <code>run.sh</code> again on the computer with all your folders. Set up Jira and Codex on the computer with <code>docker exec -it &lt;container name&gt; office-setup jira</code> (or <code>codex</code>); the account and token stay on your computer.', save: 'Save', saved: 'Sent; the bridge applies it within a minute.', failed: 'Not saved: {e}', noDirs: 'Give at least one folder' },
   }[LANG];
   const SU_CITIES = [['台北 Taipei', 25.033, 121.565], ['東京 Tokyo', 35.676, 139.65], ['香港 Hong Kong', 22.319, 114.169], ['新加坡 Singapore', 1.352, 103.82], ['倫敦 London', 51.507, -0.128], ['紐約 New York', 40.713, -74.006], ['舊金山 San Francisco', 37.775, -122.419], ['雪梨 Sydney', -33.869, 151.209]];
   const setupq = document.getElementById('setupq'), suForm = document.getElementById('su-form'), suCity = document.getElementById('su-city'), suMsg = document.getElementById('su-msg');
@@ -3777,8 +3775,8 @@
   function renderStart() {
     if (!db || !desksLoaded || desks.size) return;
     const up = bridgeSeenAt > 0, setUp = !!officeCfg && officeCfg.setupAt != null;
-    const done = [up, up, up, setUp, false];
-    const keys = ['start1', 'start2', 'start3', 'start4', officeCfg?.edition === 'mac' ? 'start5m' : 'start5c'];
+    const done = [up, up, setUp, false];
+    const keys = ['start1', 'start2', 'start3', officeCfg?.edition === 'mac' ? 'start5m' : 'start5c'];
     const first = done.indexOf(false);
     const html = '<h3>' + tt('startH') + '</h3><ol>' + keys.map((k, i) => `<li class="${done[i] ? 'done' : i === first ? 'now' : ''}">${tt(k)}</li>`).join('') + '</ol>';
     if (emptyEl.dataset.start !== html || !emptyEl.querySelector('ol')) { emptyEl.innerHTML = html; emptyEl.dataset.start = html; }

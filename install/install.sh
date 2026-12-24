@@ -77,8 +77,8 @@ if [ "$1" = "--jira" ]; then
 fi
 if [ ! -f "$office/config.json" ]; then
   command -v node >/dev/null || { echo "install.sh needs node to write $office/config.json; install Node.js and run it again."; exit 1; }
-  url=""
-  if [ -t 0 ]; then
+  url=${OFFICE_URL:-}
+  if [ -z "$url" ] && [ -t 0 ]; then
     echo "Paste the URL of the page you published (README, step 3), or leave it empty to fill in later:"
     read -r "url?Page URL: " || true
   fi

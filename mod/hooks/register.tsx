@@ -17,10 +17,6 @@ type OfficeConfig = {
   language?: 'zh-TW' | 'en'
   /** when the page's first-run setup was last applied; null: not yet (the page shows it). Absent: a config from before it, set up by hand. */
   setupAt?: number | null
-  /** when the bridge opened the setup helper's desk (the container's first start); absent: not yet */
-  helperAt?: number | null
-  /** when the setup helper said the setup is done (it writes this); until then a restarted container opens it again */
-  helperDoneAt?: number | null
 }
 let cfg: OfficeConfig = {}
 let OFFICE_URL = ''
@@ -2162,7 +2158,6 @@ async function heartbeat($: EngineInterface) {
   await reloadConfigIfChanged($)
   await putMeta($, 'bridge', { seenAt: Date.now(), sessionId: await $.session.id(), bridgeId, host: bridgeHost, since: bridgeSince })
   await applySetup($)
-  await openSetupHelper($)
   // what the page needs from the config (never the Jira email or token); setupAt null opens the page's first-run setup
   const pub = JSON.stringify({ setupAt: 'setupAt' in cfg ? cfg.setupAt ?? null : 1, edition: terminal === 'tmux' ? 'container' : 'mac', language: cfg.language ?? 'zh-TW', jiraSite: cfg.jira?.site ?? null, codex: cfg.codex !== false, tutor: cfg.tutor !== false, analyst: cfg.analyst !== false, city: cfg.city ?? null, newSessionDirs: (cfg.newSessionDirs ?? []).map(d => d.replace(/^~(?=\/|$)/, home)) })
   if (pub !== configPublished && (await putMeta($, 'config', JSON.parse(pub)))) configPublished = pub
@@ -2176,45 +2171,6 @@ let configPublished = '', langCopied = ''
 // The page's setup (first run, or 設定 later) writes meta/setup; the bridge copies the optional features from it into
 // config.json. Only these keys: the officeUrl and the Jira email and token never come from the page.
 const SETUP_KEYS = ['codex', 'tutor', 'analyst', 'language', 'city', 'newSessionDirs'] as const
-// The container's first start: once the bridge is up (so the Claude login is done), a desk of its own takes the person
-// through the rest of the setup on the page, a question at a time: the folders, Codex, Jira, the rules and skills from
-// another computer. office-setup in the terminal keeps only the login. Once per office (helperAt in config.json), and
-// only on a new one: an office set up before (setupAt not null) gets none. Until the helper writes helperDoneAt, each
-// start of the container opens it again, told to pick up where the setup stands: it asks for a restart itself (run.sh
-// again, for Codex in the image or more folders), and the restart ends every session in the container (2026-12-23).
-// 2026-12-23: a first start on a Linux host asked Jira and Codex in the terminal and left a folder that was not mounted
-// in the page's setup, with nothing to say so; the user asked for a session that helps with the setup instead.
-const HELPER_TITLE = () => (cfg.language === 'en' ? 'Setup helper' : '設定小幫手')
-// the container's helper: its steps (mounts, the host's run.sh) do not fit an office installed straight on Linux, which opens none
-const HELPER_DOC = '/opt/session-office/install/container/setup-helper.md'
-const HELPER_TASK = (again: boolean) => (cfg.language === 'en'
-  ? `You are this Session Office's setup helper. Read ${HELPER_DOC} and take the person through the rest of the setup as it says.`
-  : `你是這個 Session Office 的設定小幫手。讀 ${HELPER_DOC}，照裡面寫的帶使用者把剩下的設定做完。`)
-  + (again ? (cfg.language === 'en' ? ' The container was restarted in the middle of the setup: check what is already set and go on from there.' : ' 容器在設定到一半時重開了：先查哪些已經設好，從那裡接著做。') : '')
-let helperChecked = false
-async function openSetupHelper($: EngineInterface) {
-  if (helperChecked || terminal !== 'tmux') return
-  if (!(await $.fs.read(HELPER_DOC).then(() => true, () => false))) { helperChecked = true; return }
-  const path = `${officeDir}/config.json`
-  let raw: string, file: OfficeConfig & Record<string, unknown>
-  try { raw = await $.fs.read(path); file = JSON.parse(raw) } catch { return }
-  helperChecked = true
-  // a new office (setupAt null), or one whose helper had not finished when the container restarted
-  const again = !!file.helperAt
-  if (file.helperDoneAt || (!again && file.setupAt !== null)) return
-  const cwd = (file as { bridgeCwd?: string }).bridgeCwd || file.newSessionDirs?.[0]
-  if (!cwd) return
-  // a bridge restart alone leaves the helper's tab open: not a second one (2026-12-23, two helpers after a bridge restart)
-  const wins = await $.process.run(['tmux', 'list-windows', '-a', '-F', '#{window_name}'], { timeoutMs: 5000 }).catch(() => null)
-  if (wins?.exitCode === 0 && wins.stdout.split('\n').includes(HELPER_TITLE())) return
-  file.helperAt = Date.now()
-  if ((await $.fs.read(path).catch(() => raw)) !== raw) { helperChecked = false; return }
-  await $.fs.write(path, JSON.stringify(file, null, 2) + '\n')
-  const failed = await openTab($, `cd ${shellQuote(cwd)} && CLAUDE_OFFICE_TITLE=${shellQuote(HELPER_TITLE())} claude ${shellQuote(HELPER_TASK(again))}` + TAB_EXIT, HELPER_TITLE())
-  logEvent($, 'setupHelper', { again, failed: failed || null })
-  if (failed) report($, `setup helper not opened: ${failed}`)
-}
-
 async function applySetup($: EngineInterface) {
   const doc = docsIn(await adCall($, { action: 'get', url: OFFICE_URL, collection: 'meta', doc_id: 'setup' }))[0]
   const at = Number(doc?.data?.at)

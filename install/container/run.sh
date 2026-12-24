@@ -45,7 +45,7 @@ elif [ ! -s "$list" ]; then real "$PWD" > "$list"; fi
 folders=()
 while IFS= read -r f; do [ -n "$f" ] && folders+=("$f"); done < "$list"
 
-# the container's own name, for the commands the setup helper gives (docker exec -it <name> …)
+# the container's own name, for the commands office-setup and setup.sh give (docker exec -it <name> …)
 args=(-e HOME="$HOME" -e OFFICE_CONTAINER_NAME="$name" -w "${folders[0]}" -v "$name-home:$HOME" -v "$repo:/opt/session-office")
 for f in "${folders[@]}"; do args+=(-v "$f:$f"); done
 # ~/.claude/projects read-write: each project's memory is kept there under its path, which is the same path here, so
@@ -183,11 +183,28 @@ fi
 docker rm -f "$name" >/dev/null 2>&1 || true
 docker run -d --name "$name" --restart unless-stopped "${args[@]}" "$image"
 echo "Started $name with ${#folders[@]} folder(s): ${folders[*]}"
-# the first start: the Claude and Codex logins and Jira, here in this terminal (office-setup, which any later
-# change runs again, with no restart)
+ready=''
+for _ in $(seq 1 60); do if docker exec "$name" test -f "$HOME/.claude/office/config.json" 2>/dev/null; then ready=1; break; fi; sleep 1; done
+# This computer's Claude login, copied in once when the container has none, so there is no second login: from
+# ~/.claude/.credentials.json (Linux, WSL) or the macOS keychain. A copy, not a mount: Claude Code replaces the file
+# when it refreshes the login, which a file mounted on its own does not survive. From then on each side refreshes its
+# own (2026-12-24: a copy into a new container was logged in and answered).
+if [ -n "$ready" ] && ! docker exec "$name" test -s "$HOME/.claude/.credentials.json" 2>/dev/null; then
+  login=''
+  if [ -s "$HOME/.claude/.credentials.json" ]; then login=$(cat "$HOME/.claude/.credentials.json")
+  elif command -v security >/dev/null && [ "$(uname -s)" = Darwin ]; then login=$(security find-generic-password -s 'Claude Code-credentials' -w 2>/dev/null || true); fi
+  if [ -n "$login" ]; then
+    printf '%s' "$login" | docker exec -i "$name" sh -c 'umask 077; mkdir -p "$HOME/.claude" && cat > "$HOME/.claude/.credentials.json"' \
+      && echo "Claude login: this computer's, copied into the container."
+    # the login screens it skips also cleared Claude Code's first-run screens (theme, notes), which would otherwise
+    # hold the bridge, a session nobody watches; the bypass-permissions question stays the person's (office-setup)
+    docker exec "$name" node -e 'const f = process.env.HOME + "/.claude.json", fs = require("fs"); let c = {}; try { c = JSON.parse(fs.readFileSync(f, "utf8")) } catch {} if (!c.hasCompletedOnboarding) { c.hasCompletedOnboarding = true; c.theme = c.theme || "dark"; fs.writeFileSync(f, JSON.stringify(c, null, 2), { mode: 0o600 }) }' || true
+  fi
+  login=''
+fi
+# the first start: what is left of the login (the bypass-permissions question, or the whole login when this
+# computer has none), here in this terminal (office-setup, which Jira and Codex use too, any time, with no restart)
 if [ -t 0 ] && [ -t 1 ]; then
-  ready=''
-  for _ in $(seq 1 60); do if docker exec "$name" test -f "$HOME/.claude/office/config.json" 2>/dev/null; then ready=1; break; fi; sleep 1; done
   if [ -z "$ready" ]; then echo "The container is not ready yet: run office-setup (below) once it is."
   elif ! docker exec "$name" test -f "$HOME/.claude/office/setup-ran" 2>/dev/null; then
     docker exec -it "$name" office-setup || echo "office-setup did not finish: run it again (below)."

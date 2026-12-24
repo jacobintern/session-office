@@ -24,6 +24,21 @@ under **Unreleased**.
   your Mac.
 
 ### Changed
+
+- Install in three steps: install Claude Code, run
+  `git clone … && cd session-office && install/setup.sh`, open the page.
+  `install/setup.sh` logs you in to Claude Code, draws default characters, and
+  opens a setup helper session on your computer that publishes the page and
+  asks the edition (mac, container, linux), folders and tools; after `/exit` it
+  runs that edition's installer in the same terminal, where you type anything
+  it asks (bypass permissions, Jira's token). The setup helper desk inside the
+  container is gone: it could not reach the computer, so all it could do was
+  hand you commands.
+- The container takes this computer's Claude login on its first start (a copy
+  of `~/.claude/.credentials.json`, or the macOS keychain's): no second login,
+  only the bypass-permissions question.
+- The page's getting-started steps follow the new install.
+- `install/install.sh` takes the page URL from `OFFICE_URL`.
 - A desk whose permission you answered on the page goes back to its seat at
   once, instead of standing in front of you until the session picks the answer up;
 - Desks sit in two columns of pods at most, spread over the floor with an aisle between them, and further pods go downwards; a wide screen used to put three or more pods side by side.
@@ -310,6 +325,10 @@ under **Unreleased**.
   limit changed on the page) wins over `CLAUDE_OFFICE_LEAD` / `CLAUDE_OFFICE_CAP`.
 
 ### Added
+
+- Default character sprites (`install/default-sprites.mjs`), plain pixel
+  people under this repository's license, so an office works without
+  Pipoya's pack; `install/build-sprites.mjs` still makes Pipoya's.
 
 - Container edition: common tools by name, in `~/.config/session-office/tools` (`codex gh glab uv kubectl docker
   playwright dotnet ssh`), asked on the first start and built into the image; `docker` brings the host's Docker

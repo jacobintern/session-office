@@ -38,11 +38,19 @@ install/container/run.sh <published page URL> <project folder> [more folders…]
 docker exec -it session-office tmux attach
 ```
 
-On the first start `run.sh` runs `office-setup` in your terminal: the Claude
-login (in the bridge's folder and mode, so its folder trust and the
-bypass-permissions question are answered there too), Jira (site, email, API
-token; the token stays in `~/.jira_api_token`, only you can read it) and the
-Codex login (a link and a code, opened in any browser). Run it again any time,
+`install/setup.sh` runs this for you after its setup helper (README, *Install*).
+On the first start `run.sh` copies this computer's Claude login into the
+container once (`~/.claude/.credentials.json`, or the macOS keychain item
+`Claude Code-credentials`): a copy, not a mount, because Claude Code replaces
+the file when it refreshes the login; from then on each side refreshes its own.
+Then it runs `office-setup` in your terminal for what is left: accepting
+bypass permissions once, in the bridge's folder and mode (or the whole login
+when this computer has none). Jira (site, email, API token; the token stays in
+`~/.jira_api_token`, only you can read it) and the Codex login (a link and a
+code, opened in any browser) are `office-setup jira` and `office-setup codex`.
+The setup helper used to be a desk inside the container (2026-12-23); it could
+only hand you commands to run on the computer, so it now runs on the computer,
+before the container. Run `office-setup` again any time,
 with no restart: `docker exec -it session-office office-setup` (or
 `office-setup jira`, `codex`, `claude`); the bridge reads `config.json` again
 when it changes. `Ctrl+b d` leaves an attached tmux running. The login and desk cards live in the `session-office-home` volume, so
