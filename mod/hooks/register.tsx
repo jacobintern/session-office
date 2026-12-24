@@ -2037,6 +2037,19 @@ const TAB_EXIT = '; exit'
 const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
 const asQuote = (s: string) => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
 
+// The checkup desk the page's Settings opens (2026-12-24: a session checks better than a fixed script, since each
+// computer has its own tools): the product's checks, then the person's own list in checks.md, reported as a table.
+const CHECKUP_TASK = `Check this Session Office computer and report, without changing anything. Never print a secret's value
+(passwords, tokens, keys): test only that it is there and works. In order:
+1. Run \`office-setup check\` if it exists (the container edition), and \`codex login status\`.
+2. In the config folder ($OFFICE_CONFIG_DIR, else ~/.config/session-office): for each tool named in \`tools\`, check
+   it is installed (the names are install/container/tools.sh's: playwright is the \`playwright-cli\` command with a
+   browser, ssh is the \`ssh\` client, docker is \`docker ps\` reaching the computer's Docker) and, for glab, gh and
+   codex, logged in; for each line of \`mounts\`, check the path is there and readable (writable where the line ends
+   in :rw).
+3. If that folder has checks.md, do every check it lists, the way it says.
+4. Report one table: what was checked, ✓ or ✗, and for each ✗ what is missing and how to fix it. Fix nothing yourself.`
+
 async function openRequestedSessions($: EngineInterface) {
   const found = await adCall($, { action: 'query', url: OFFICE_URL, collection: REQUESTS, query: { where: [['status', '==', 'pending']], limit: 20 } })
   for (const doc of docsIn(found)) {
@@ -2044,8 +2057,9 @@ async function openRequestedSessions($: EngineInterface) {
     if (requested.has(id)) continue
     requested.add(id)
     const cwd = typeof doc.data.cwd === 'string' ? doc.data.cwd.trim() : ''
-    const task = typeof doc.data.task === 'string' ? doc.data.task.trim() : ''
-    const title = typeof doc.data.title === 'string' ? doc.data.title.trim() : ''
+    const task = doc.data.kind === 'checkup' ? CHECKUP_TASK : typeof doc.data.task === 'string' ? doc.data.task.trim() : ''
+    const checkup = doc.data.kind === 'checkup'
+    const title = checkup ? '健檢' : typeof doc.data.title === 'string' ? doc.data.title.trim() : ''
     const project = typeof doc.data.project === 'string' ? doc.data.project.trim().slice(0, 60) : ''
     const mark = async (status: string, extra: Record<string, unknown> = {}) => {
       await adCall($, { action: 'update', url: OFFICE_URL, collection: REQUESTS, doc_id: id, data: { status, ...extra }, ...(doc.version !== undefined ? { if_version: doc.version } : {}) })

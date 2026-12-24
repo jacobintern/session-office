@@ -338,6 +338,11 @@ under **Unreleased**.
 - Log in to Codex from the page: Settings has a button while Codex is not
   logged in; the bridge starts `codex login --device-auth` and shows its link
   and one-time code, so a phone can finish it, no terminal needed.
+- A checkup desk: Settings has a 健檢 button that opens a session to check this
+  computer (`office-setup check`, each tool in `tools` installed and logged in,
+  each `mounts` path readable) and, when the config folder has a `checks.md`,
+  every check it lists; it reports a ✓/✗ table, prints no secret and changes
+  nothing.
 - Jira's site and email can be set in the page's Settings, for people setting
   up for the first time; the bridge writes them into config.json and takes the
   email back off the page. The API token never goes through the page: it is
