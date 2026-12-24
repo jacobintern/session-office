@@ -19,17 +19,21 @@ get_config() { node -e 'const c = JSON.parse(require("fs").readFileSync(process.
 
 setup_claude() {
   echo "== Claude"
-  local accepted=''
+  local accepted='' trusted='' first; first=$(printf '%s\n' "${OFFICE_FOLDERS:-$HOME}" | head -1)
   grep -q '"skipDangerousModePermissionPrompt": *true' "$HOME/.claude/settings.json" 2>/dev/null && accepted=1
-  if [ -s "$HOME/.claude/.credentials.json" ] && [ -n "$accepted" ]; then echo "Logged in."; return; fi
-  # the login came over from this computer (run.sh copies it on the first start), but the bypass-permissions question
-  # the bridge runs under is yours to answer, once: without it the bridge waits on that question for ever
+  # the folder the bridge runs in, trusted in Claude Code's own state (~/.claude.json, projects.<folder>)
+  node -e 'const c = JSON.parse(require("fs").readFileSync(process.env.HOME + "/.claude.json", "utf8")); process.exit(c.projects?.[process.argv[1]]?.hasTrustDialogAccepted ? 0 : 1)' "$first" 2>/dev/null && trusted=1
+  if [ -s "$HOME/.claude/.credentials.json" ] && [ -n "$accepted" ] && [ -n "$trusted" ]; then echo "Logged in."; return; fi
+  # the login came over from this computer (run.sh copies it on the first start), but the bridge's two questions are
+  # yours to answer, once: trusting its folder, and the bypass permissions it runs under (2026-12-24, on a new Linux
+  # host: the copied login left the bridge waiting on the folder question, which nothing asked). Then the bridge
+  # starts again here, since one already waiting on a question stays there.
   if [ -s "$HOME/.claude/.credentials.json" ]; then
-    local first; first=$(printf '%s\n' "${OFFICE_FOLDERS:-$HOME}" | head -1)
-    echo "Logged in (with this computer's login). One question is left: the bridge runs with --dangerously-skip-permissions,"
-    echo "and Claude Code asks you to accept that once."
-    if yes_no "Answer it now? (Claude Code opens in $first: accept, then type /exit)"; then
+    local also=''; [ -n "$accepted" ] || also=' and accept --dangerously-skip-permissions'
+    echo "Logged in (with this computer's login). Left for you, once: trust $first$also, the bridge's folder and mode."
+    if yes_no "Answer now? (Claude Code opens in $first: answer it, then type /exit)"; then
       (cd "$first" && CLAUDE_OFFICE_OFF=1 claude --dangerously-skip-permissions)
+      tmux kill-window -t office:bridge 2>/dev/null && echo "The bridge starts again within a minute."
     fi
     return
   fi

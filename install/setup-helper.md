@@ -13,10 +13,11 @@ installer in their terminal after you.
 Check with `get_artifact`-style listing (`list_artifacts` with query "Session Office") whether they already
 have a page from an earlier try; if one is there, ask whether to reuse it.
 
-Otherwise publish `page/session-office.html` as a new artifact titled "Session Office", with the `db`, `user`
-and `sample` capabilities, and every file in `page/chars/` alongside it at `chars/<file name>`
-(`publish_files` with index.html and the six PNGs). Read the `pages` guide first if this server asks for it.
-Keep its URL.
+Otherwise publish `page/session-office.html` as a new artifact titled "Session Office", with every file in
+`page/chars/` alongside it at `chars/<file name>` (`publish_files` with index.html and the six PNGs). Then give
+it the `db`, `user` and `sample` capabilities: `declare_capabilities` with `{"db": {}, "user": {}, "sample": {}}`
+and the version the publish returned (the publish warns that the page uses them undeclared until then). Read
+the `pages` guide first if this server asks for it. Keep its URL.
 
 ## 2. Ask, one at a time
 

@@ -35,8 +35,10 @@ under **Unreleased**.
   container is gone: it could not reach the computer, so all it could do was
   hand you commands.
 - The container takes this computer's Claude login on its first start (a copy
-  of `~/.claude/.credentials.json`, or the macOS keychain's): no second login,
-  only the bypass-permissions question.
+  of `~/.claude/.credentials.json`, or the macOS keychain's): no second login.
+  `office-setup` then asks only what is left of the bridge's questions,
+  trusting its folder and (if not accepted yet) bypass permissions, and starts
+  the bridge again afterwards.
 - The page's getting-started steps follow the new install.
 - `install/install.sh` takes the page URL from `OFFICE_URL`.
 - A desk whose permission you answered on the page goes back to its seat at
