@@ -10,8 +10,19 @@ installer in their terminal after you.
 
 ## 1. Publish the page
 
-Check with `get_artifact`-style listing (`list_artifacts` with query "Session Office") whether they already
-have a page from an earlier try; if one is there, ask whether to reuse it.
+Check with `list_artifacts` (query "Session Office") whether they already have a page, from another computer or
+an earlier try; if one is there, ask whether to reuse it.
+
+The characters should be the nice ones from the start. `page/chars/` holds either Pipoya's (built by
+`install/setup.sh` from a pack in `~/Downloads`) or the plain defaults (the same files as `page/default-chars/`:
+compare with `cmp`). With the defaults:
+- if they have another Session Office page with characters of its own (`list_files` shows `chars/*.png` that
+  differ from the defaults), copy those six into the new page after publishing it (`copy_file`, all six in one
+  call): they are their own copies;
+- otherwise offer Pipoya's free pack: they download it themselves from
+  https://pipoya.itch.io/pipoya-free-rpg-character-sprites-32x32 into `~/Downloads`, then you run
+  `node install/build-sprites.mjs <the zip>` (it needs node) before publishing. Never put those images anywhere
+  but their own page: the pack may not be redistributed.
 
 Otherwise publish `page/session-office.html` as a new artifact titled "Session Office", with every file in
 `page/chars/` alongside it at `chars/<file name>` (`publish_files` with index.html and the six PNGs). Then give

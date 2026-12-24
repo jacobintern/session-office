@@ -331,6 +331,10 @@ under **Unreleased**.
 
 ### Added
 
+- `install/setup.sh` builds Pipoya's characters from a pack in `~/Downloads`
+  when there is one, and the setup helper copies them from another Session
+  Office page of yours, or offers the pack, so the nicer ones are there from
+  the start.
 - Default character sprites (`page/default-chars`, drawn by `install/default-sprites.mjs`), plain pixel
   people under this repository's license, so an office works without
   Pipoya's pack; `install/build-sprites.mjs` still makes Pipoya's.

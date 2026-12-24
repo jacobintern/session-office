@@ -32,8 +32,16 @@ fi
 echo "Logged in."
 
 say "Characters"
+# Pipoya's pack makes the nicer ones but may not be shipped here: built from your own download when there is one
+# (2026-12-24: the user wanted them there from the start, not offered later)
+pack=$(ls -t "$HOME"/Downloads/*[Pp][Ii][Pp][Oo][Yy][Aa]*.zip 2>/dev/null | head -1 || true)
 if ls "$repo/page/chars/"*.png >/dev/null 2>&1; then echo "page/chars has characters already: kept."
-else mkdir -p "$repo/page/chars" && cp "$repo/page/default-chars/"*.png "$repo/page/chars/" && echo "The default characters are in page/chars."; fi
+elif [ -n "$pack" ] && command -v node >/dev/null && node "$here/build-sprites.mjs" "$pack" "$repo/page/chars"; then
+  echo "Built the characters from Pipoya's pack ($pack)."
+else
+  mkdir -p "$repo/page/chars" && cp "$repo/page/default-chars/"*.png "$repo/page/chars/"
+  echo "The default characters are in page/chars; the setup helper can bring in nicer ones."
+fi
 
 mkdir -p "$conf"
 if [ ! -s "$plan" ]; then
