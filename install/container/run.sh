@@ -175,7 +175,21 @@ fi
 # and a changed id would lock the container out of a home volume it already wrote as 1000.
 ids=()
 if [ "$(uname -s)" = Linux ]; then ids=(--build-arg HOST_UID="$(id -u)" --build-arg HOST_GID="$(id -g)"); fi
-docker build -t session-office --build-arg CLAUDE_CODE_VERSION="${CLAUDE_CODE_VERSION:-latest}" --build-arg HOST_HOME="$HOME" --build-arg TOOLS="$tools" "${ids[@]}" "$here"
+# The Claude Code version goes in as a build argument, so `latest` is the same argument every time and Docker's cache
+# keeps the layer it built the first time: a rebuild to update stayed on the old version and said nothing
+# (2026-12-24). So `latest` is resolved to a number here, with npm, or without one on this computer, with the image's
+# node; the word itself only when neither answers (offline), with a warning.
+version=${CLAUDE_CODE_VERSION:-latest}
+if [ "$version" = latest ]; then
+  if command -v npm >/dev/null; then resolved=$(npm view @anthropic-ai/claude-code version 2>/dev/null)
+  else resolved=$(docker run --rm node:22-bookworm-slim npm view @anthropic-ai/claude-code version 2>/dev/null); fi
+  case $resolved in
+    [0-9]*.[0-9]*.[0-9]*) version=$resolved ;;
+    *) echo "could not look up the latest Claude Code version: building with the cached one (CLAUDE_CODE_VERSION=<number> to pick one)" >&2 ;;
+  esac
+fi
+echo "Claude Code $version"
+docker build -t session-office --build-arg CLAUDE_CODE_VERSION="$version" --build-arg HOST_HOME="$HOME" --build-arg TOOLS="$tools" "${ids[@]}" "$here"
 image=session-office
 if [ -f "$conf/Dockerfile" ]; then
   image="$name-local"
