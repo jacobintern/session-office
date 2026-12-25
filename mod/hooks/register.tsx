@@ -1415,8 +1415,9 @@ const trimNotes = (notes: Note[]) => [...activeNotes(notes), ...notes.filter(n =
 // same hash as the page's, so both sides name a project's board document alike
 const fnv = (s: string) => { let h = 2166136261; for (const ch of s) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) } return (h >>> 0).toString(16) }
 const boardId = (project: string) => 'b' + fnv(project)
-let jiraParent: Record<string, string> = {}
-const rootOf = (project: string | null | undefined) => project ? (jiraParent[project] ?? project) : null
+// a card's parent on the work list (filled by the bridge's syncWork; Jira's parent field until 2026-12-24)
+let workParent: Record<string, string> = {}
+const rootOf = (project: string | null | undefined) => project ? (workParent[project] ?? project) : null
 const boardsWritten: Record<string, string> = {}
 const BOARD_WAKE_RE = /^<board-wake\b[^>]*\bfrom-name="([^"]*)"[^>]*>/
 const boardWakeOf = (text: string) => BOARD_WAKE_RE.exec(text ?? '')?.[1] ?? null
@@ -2392,54 +2393,232 @@ async function reloadConfigIfChanged($: EngineInterface) {
   logEvent($, 'configReload', {})
 }
 
-// Jira: the bridge fetches the tickets assigned to the viewer and publishes
-// them as meta/jira for the page's right-hand column. The API token stays in
-// ~/.jira_api_token and reaches curl through a config on stdin, never argv.
-const JIRA_EVERY = 24                       // every 24th tick: 2 minutes
-const JIRA_JQL = 'assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC'
+// Jira: data for one card at a time, when a card is named in an import (the office `work` tool); no schedule and
+// no JQL, so the page holds only what the user chose to put there (2026-12-24: not every ticket of theirs). The API
+// token stays in ~/.jira_api_token and reaches curl through a config on stdin, never argv.
+const JIRA_EVERY = 24                       // every 24th tick: 2 minutes (the bridge's slow chores count by it)
 type JiraIssue = { key: string; summary: string; status: string; category: string; type: string; priority: string | null; updated: number; parent: string | null; project: string }
 let jiraNote = '還沒抓過'
 
-async function fetchJira($: EngineInterface): Promise<JiraIssue[] | null> {
+/** One issue by key: the issue, 'gone' for a 404 (deleted, or no access), null when Jira could not be asked (jiraNote says why). */
+async function fetchJiraIssue($: EngineInterface, key: string): Promise<JiraIssue | 'gone' | null> {
   const jira = cfg.jira
   if (!jira) { jiraNote = 'config.json 沒有 jira'; return null }
   const tokenPath = (jira.tokenFile ?? '~/.jira_api_token').replace(/^~(?=\/)/, home)
   if (!(await $.fs.exists(tokenPath))) { jiraNote = `沒有 ${jira.tokenFile ?? '~/.jira_api_token'}`; return null }
   const token = (await $.fs.read(tokenPath)).trim()
-  const query = new URLSearchParams({ jql: jira.jql ?? JIRA_JQL, fields: 'summary,status,issuetype,priority,updated,parent,project', maxResults: '50' })
+  const query = new URLSearchParams({ fields: JIRA_FIELDS })
+  const config = [`user = "${jira.email}:${token}"`, `url = "${jira.site}/rest/api/3/issue/${encodeURIComponent(key)}?${query}"`, 'silent', 'show-error', 'max-time = 20', 'header = "Accept: application/json"', 'write-out = "\\n%{http_code}"'].join('\n') + '\n'
+  const ran = await $.process.run(['curl', '-K', '-'], { stdin: config, timeoutMs: 25_000 })
+  if (ran.exitCode !== 0) { jiraNote = `curl 失敗（exit ${ran.exitCode}）：${ran.stderr.trim().slice(0, 200)}`; return null }
+  const cut = ran.stdout.lastIndexOf('\n'), code = ran.stdout.slice(cut + 1).trim(), body = ran.stdout.slice(0, cut)
+  if (code === '404') return 'gone'
+  let i: { key?: string; fields?: Record<string, any>; errorMessages?: string[] }
+  try { i = JSON.parse(body) } catch { jiraNote = `Jira 回的不是 JSON（${code}）：${body.slice(0, 120)}`; return null }
+  if (!i.fields || typeof i.key !== 'string') { jiraNote = `Jira 回錯（${code}）：${(i.errorMessages ?? []).join('；').slice(0, 200) || body.slice(0, 120)}`; return null }
+  jiraNote = `${i.key}，${new Date().toLocaleTimeString('zh-TW', { hour12: false })} 抓過`
+  return jiraIssueOf(i as { key: string; fields: Record<string, any> })
+}
+const JIRA_FIELDS = 'summary,status,issuetype,priority,updated,parent,project'
+const jiraIssueOf = (i: { key: string; fields: Record<string, any> }): JiraIssue => ({
+  key: i.key,
+  summary: String(i.fields.summary ?? ''),
+  status: String(i.fields.status?.name ?? ''),
+  category: String(i.fields.status?.statusCategory?.key ?? ''),
+  type: String(i.fields.issuetype?.name ?? ''),
+  priority: i.fields.priority?.name ?? null,
+  updated: Date.parse(i.fields.updated) || 0,
+  parent: i.fields.parent?.key ?? null,
+  project: String(i.fields.project?.key ?? ''),
+})
+// what `work inbox` asks Jira for: the user's open tickets, unless config.json's jira.jql says otherwise. Nothing is
+// fetched by query on a schedule (2026-12-24: "很多類型的卡片我也不想全抓"): a session asks when the user asks it
+const JIRA_JQL = 'assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC'
+/** The issues of the office's Jira query, up to 50; null when Jira could not be asked (jiraNote says why). */
+async function fetchJiraQuery($: EngineInterface): Promise<JiraIssue[] | null> {
+  const jira = cfg.jira
+  if (!jira) { jiraNote = 'config.json 沒有 jira'; return null }
+  const tokenPath = (jira.tokenFile ?? '~/.jira_api_token').replace(/^~(?=\/)/, home)
+  if (!(await $.fs.exists(tokenPath))) { jiraNote = `沒有 ${jira.tokenFile ?? '~/.jira_api_token'}`; return null }
+  const token = (await $.fs.read(tokenPath)).trim()
+  const query = new URLSearchParams({ jql: jira.jql ?? JIRA_JQL, fields: JIRA_FIELDS, maxResults: '50' })
   const config = [`user = "${jira.email}:${token}"`, `url = "${jira.site}/rest/api/3/search/jql?${query}"`, 'silent', 'show-error', 'max-time = 20', 'header = "Accept: application/json"'].join('\n') + '\n'
   const ran = await $.process.run(['curl', '-K', '-'], { stdin: config, timeoutMs: 25_000 })
   if (ran.exitCode !== 0) { jiraNote = `curl 失敗（exit ${ran.exitCode}）：${ran.stderr.trim().slice(0, 200)}`; return null }
-  let parsed: { issues?: Array<{ key: string; fields: Record<string, any> }>; errorMessages?: string[] }
-  try { parsed = JSON.parse(ran.stdout) } catch { jiraNote = `Jira 回的不是 JSON：${ran.stdout.slice(0, 120)}`; return null }
-  if (!Array.isArray(parsed.issues)) { jiraNote = `Jira 回錯：${(parsed.errorMessages ?? []).join('；').slice(0, 200) || ran.stdout.slice(0, 120)}`; return null }
-  return parsed.issues.map(i => ({
-    key: i.key,
-    summary: String(i.fields.summary ?? ''),
-    status: String(i.fields.status?.name ?? ''),
-    category: String(i.fields.status?.statusCategory?.key ?? ''),
-    type: String(i.fields.issuetype?.name ?? ''),
-    priority: i.fields.priority?.name ?? null,
-    updated: Date.parse(i.fields.updated) || 0,
-    parent: i.fields.parent?.key ?? null,
-    project: String(i.fields.project?.key ?? ''),
-  }))
+  let r: { issues?: Array<{ key?: string; fields?: Record<string, any> }>; errorMessages?: string[] }
+  try { r = JSON.parse(ran.stdout) } catch { jiraNote = `Jira 回的不是 JSON：${ran.stdout.slice(0, 120)}`; return null }
+  if (!Array.isArray(r.issues)) { jiraNote = `Jira 回錯：${(r.errorMessages ?? []).join('；').slice(0, 200) || ran.stdout.slice(0, 120)}`; return null }
+  jiraNote = `查詢 ${r.issues.length} 張，${new Date().toLocaleTimeString('zh-TW', { hour12: false })} 抓過`
+  return r.issues.filter((i): i is { key: string; fields: Record<string, any> } => typeof i.key === 'string' && !!i.fields).map(jiraIssueOf)
 }
 
-async function syncJira($: EngineInterface) {
-  if (!cfg.jira) return
-  try {
-    const issues = await fetchJira($)
-    if (!issues) { report($, `Jira: ${jiraNote}`); return }
-    const parents: Record<string, string> = {}
-    for (const i of issues) if (i.parent) parents[i.key] = i.parent
-    jiraParent = parents
-    const ok = await putMeta($, 'jira', { fetchedAt: Date.now(), site: cfg.jira.site, jql: cfg.jira.jql ?? JIRA_JQL, issues })
-    jiraNote = ok ? `${issues.length} 張票，${new Date().toLocaleTimeString('zh-TW', { hour12: false })} 更新` : '寫入 meta/jira 失敗'
-  } catch (error) {
-    jiraNote = `失敗：${String(error).slice(0, 200)}`
-    report($, `Jira: ${jiraNote}`)
+// ---- work: the office's work list, what the user works on (tickets, or items of their own) and how they relate: one
+// `work/list` document on the page, from the file work/work.json. A session changes it with the office `work` tool
+// (a post in work/posts/, applied by the bridge in order); the page writes a `workEdits` document, applied the same
+// way. Jira fills a card only when an import names it. A card's `parent` is what rootOf() groups a team's desks by,
+// which Jira's parent field did before.
+const WORK = 'work'
+const WORK_EDITS = 'workEdits'
+const WORK_STATUS = ['待做', '進行中', '等人', '完成']
+// a link's kind is what `to` is to `key`; the other card gets the inverse
+const WORK_LINKS: Record<string, string> = { 相關: '相關', 後續: '前置', 前置: '後續', 擋住: '被擋', 被擋: '擋住' }
+const WORK_KEY_RE = /^[A-Za-z][A-Za-z0-9-]{1,30}$/
+type WorkLink = { key: string; kind: string }
+type WorkSource = { status: string; category: string; type: string; summary: string; priority: string | null; updated: number; parent: string | null; fetchedAt: number; gone?: boolean }
+type WorkItem = { key: string; title: string; status: string; waiting: string | null; parent: string | null; links: WorkLink[]; note: string | null; source: WorkSource | null; statusBy: 'user' | 'jira' | null; createdAt: number; updatedAt: number; by: string }
+type WorkOp = { by: string; at: number; action: 'add' | 'update' | 'link' | 'unlink' | 'remove' | 'import' | 'inbox'; key?: string; keys?: string[]; title?: string; status?: string; waiting?: string; parent?: string; note?: string; to?: string; kind?: string }
+const workDir = () => `${officeDir}/work`
+const workPostDir = () => `${workDir()}/posts`
+const workFile = () => `${workDir()}/work.json`
+const sameKey = (a: string, b: string) => a.toUpperCase() === b.toUpperCase()
+const workItem = (items: WorkItem[], key: string) => items.find(i => sameKey(i.key, key))
+const WORK_TEXT_MAX: Record<string, number> = { title: 120, waiting: 200, note: 1000 }
+/** One change to the list, as the bridge applies it; pure, so the tests run it. An unknown key or kind refuses. */
+function applyWorkOp(items: WorkItem[], op: WorkOp): { items: WorkItem[]; error?: string; key?: string } {
+  const key = String(op.key ?? '').trim()
+  if (!WORK_KEY_RE.test(key)) return { items, error: `key "${key}" is not a ticket key or a short name (letters, digits and hyphens)` }
+  const text = (k: 'title' | 'waiting' | 'note' | 'parent') => typeof op[k] === 'string' ? (op[k] as string).trim().slice(0, WORK_TEXT_MAX[k] ?? 40) : undefined
+  const have = workItem(items, key)
+  if (op.action === 'add' || op.action === 'update') {
+    if (op.action === 'update' && !have) return { items, error: `${key} is not on the list; add it first` }
+    if (op.status !== undefined && !WORK_STATUS.includes(op.status)) return { items, error: `status is one of ${WORK_STATUS.join(', ')}` }
+    const parent = text('parent')
+    if (parent && !WORK_KEY_RE.test(parent)) return { items, error: `parent "${parent}" is not a key` }
+    if (parent && sameKey(parent, key)) return { items, error: 'a card cannot be its own parent' }
+    const base: WorkItem = have ?? { key, title: '', status: '待做', waiting: null, parent: null, links: [], note: null, source: null, statusBy: null, createdAt: op.at, updatedAt: op.at, by: op.by }
+    const next: WorkItem = { ...base, updatedAt: op.at, by: op.by }
+    const title = text('title'); if (title) next.title = title
+    if (!next.title) return { items, error: 'add needs a title' }
+    if (op.status !== undefined) { next.status = op.status; next.statusBy = 'user' }
+    const waiting = text('waiting'); if (waiting !== undefined) next.waiting = waiting || null
+    if (next.status !== '等人' && waiting === undefined) next.waiting = null
+    if (parent !== undefined) next.parent = parent ? (workItem(items, parent)?.key ?? parent) : null
+    const note = text('note'); if (note !== undefined) next.note = note || null
+    return { items: have ? items.map(i => (i === have ? next : i)) : [...items, next], key: next.key }
   }
+  if (!have) return { items, error: `${key} is not on the list` }
+  if (op.action === 'remove') {
+    return { items: items.filter(i => i !== have).map(i => ({ ...i, parent: i.parent && sameKey(i.parent, have.key) ? null : i.parent, links: i.links.filter(l => !sameKey(l.key, have.key)) })), key: have.key }
+  }
+  const to = workItem(items, String(op.to ?? '').trim())
+  if (!to) return { items, error: `${String(op.to ?? '').trim() || '(empty)'} is not on the list; add it first` }
+  if (to === have) return { items, error: 'a card cannot link to itself' }
+  if (op.action === 'link') {
+    const kind = String(op.kind ?? '').trim(), inverse = WORK_LINKS[kind]
+    if (!inverse) return { items, error: `kind is one of ${Object.keys(WORK_LINKS).join(', ')}` }
+    const put = (i: WorkItem, l: WorkLink) => ({ ...i, updatedAt: op.at, by: op.by, links: [...i.links.filter(x => !(sameKey(x.key, l.key) && x.kind === l.kind)), l] })
+    return { items: items.map(i => (i === have ? put(i, { key: to.key, kind }) : i === to ? put(i, { key: have.key, kind: inverse }) : i)), key: have.key }
+  }
+  if (op.action === 'unlink') {
+    const drop = (i: WorkItem, k: string) => ({ ...i, updatedAt: op.at, by: op.by, links: i.links.filter(x => !sameKey(x.key, k)) })
+    return { items: items.map(i => (i === have ? drop(i, to.key) : i === to ? drop(i, have.key) : i)), key: have.key }
+  }
+  return { items, error: `action "${String(op.action)}" is not one of add, update, link, unlink, remove, import` }
+}
+const jiraStatusOf = (category: string) => (category === 'done' ? '完成' : category === 'indeterminate' ? '進行中' : '待做')
+/** What an import does to the list: a card named but absent is added; one there keeps what a person wrote (title, note,
+ *  links, a status they set) and gets Jira's data in `source`; Jira done moves it to 完成 whoever set the status. */
+function mergeJira(items: WorkItem[], key: string, issue: JiraIssue | 'gone', at: number, by: string): WorkItem[] {
+  const have = workItem(items, key)
+  if (issue === 'gone') {
+    if (!have) return items
+    const source: WorkSource = { ...(have.source ?? { status: '', category: '', type: '', summary: '', priority: null, updated: 0, parent: null, fetchedAt: at }), fetchedAt: at, gone: true }
+    return items.map(i => (i === have ? { ...i, source, updatedAt: at, by } : i))
+  }
+  const source: WorkSource = { status: issue.status, category: issue.category, type: issue.type, summary: issue.summary, priority: issue.priority, updated: issue.updated, parent: issue.parent, fetchedAt: at }
+  if (!have) return [...items, { key: issue.key, title: issue.summary.slice(0, WORK_TEXT_MAX.title!) || issue.key, status: jiraStatusOf(issue.category), waiting: null, parent: issue.parent, links: [], note: null, source, statusBy: 'jira', createdAt: at, updatedAt: at, by }]
+  const next: WorkItem = { ...have, key: issue.key, source, updatedAt: at, by }
+  if (issue.category === 'done' || have.statusBy !== 'user') { next.status = jiraStatusOf(issue.category); next.statusBy = 'jira' }
+  if (next.status !== '等人') next.waiting = null
+  if (!next.parent && issue.parent) next.parent = issue.parent
+  return items.map(i => (i === have ? next : i))
+}
+const workParentsOf = (items: WorkItem[]) => { const p: Record<string, string> = {}; for (const i of items) if (i.parent) p[i.key] = i.parent; return p }
+/** The issues of a Jira query not on the list yet (keys compared case-insensitively), in the query's order. */
+function workInbox(issues: JiraIssue[], items: WorkItem[]): JiraIssue[] {
+  const listed = new Set(items.map(i => i.key.toLowerCase()))
+  return issues.filter(i => !listed.has(i.key.toLowerCase()))
+}
+let workState: { items: WorkItem[]; at: number } = { items: [], at: 0 }
+let workBody = ''        // the file as last written, so an unchanged round writes nothing
+let workSynced = ''      // the document as last written
+let workNote = '還沒同步'
+async function readWork($: EngineInterface): Promise<{ items: WorkItem[]; at: number }> {
+  try {
+    const raw = await $.fs.read(workFile())
+    const parsed = JSON.parse(raw) as { items?: unknown; at?: unknown }
+    return { items: Array.isArray(parsed.items) ? (parsed.items as WorkItem[]) : [], at: typeof parsed.at === 'number' ? parsed.at : 0 }
+  } catch { return { items: [], at: 0 } }
+}
+/** The bridge's round for the list: posts from sessions, edits from the page (every other round: a query), imports. */
+async function syncWork($: EngineInterface, withPage: boolean) {
+  if (!workBody) { workState = await readWork($); workBody = JSON.stringify(workState); workParent = workParentsOf(workState.items) }
+  const ops: { op: WorkOp; path?: string; doc?: StoredDoc }[] = []
+  let posts: string[] = []
+  try { posts = (await $.process.run(['ls', workPostDir()], { timeoutMs: 5000 })).stdout.split('\n').filter(f => f.endsWith('.json')) } catch { /* none yet */ }
+  for (const f of posts) { const path = `${workPostDir()}/${f}`; try { ops.push({ path, op: JSON.parse(await $.fs.read(path)) as WorkOp }) } catch { /* half-written; next round */ } }
+  if (withPage) {
+    for (const doc of docsIn(await adCall($, { action: 'query', url: OFFICE_URL, collection: WORK_EDITS, query: { where: [['state', '==', 'pending']], limit: 20 } }))) {
+      const d = doc.data
+      ops.push({ doc, op: { by: uiLang === 'en' ? 'you' : '你', at: typeof d.at === 'number' ? d.at : Date.now(), action: d.action as WorkOp['action'], ...(Array.isArray(d.keys) ? { keys: (d.keys as unknown[]).map(String) } : {}), ...(['key', 'title', 'status', 'waiting', 'parent', 'note', 'to', 'kind'] as const).reduce((o, k) => (typeof d[k] === 'string' ? { ...o, [k]: d[k] } : o), {}) } })
+    }
+  }
+  if (!ops.length && workSynced) return
+  let items = workState.items, changed = false
+  for (const { op, path, doc } of ops.sort((a, b) => a.op.at - b.op.at)) {
+    let error: string | undefined
+    if (op.action === 'inbox') {
+      // the work secretary's panel opened on the page: the Jira tickets of the office's query not on the list go to
+      // work/inbox, once per request (nothing on a schedule); an office without Jira gets the reason instead
+      const issues = cfg.jira ? await fetchJiraQuery($) : null
+      const fresh = issues ? workInbox(issues, items) : []
+      const inbox = issues
+        ? { at: Date.now(), total: issues.length, issues: fresh.map(i => ({ key: i.key, summary: i.summary, status: i.status, category: i.category, type: i.type, parent: i.parent })) }
+        : { at: Date.now(), total: 0, issues: [], error: cfg.jira ? jiraNote : '沒接 Jira' }
+      if (!(await putDoc($, WORK, 'inbox', inbox))) report($, 'work inbox not written to the page')
+      logEvent($, 'workInbox', { total: inbox.total, fresh: fresh.length, ...(inbox.error ? { error: inbox.error } : {}) })
+    } else if (op.action === 'import') {
+      const named = (op.keys ?? []).map(k => String(k).trim()).filter(k => WORK_KEY_RE.test(k))
+      const keys = named.length ? named : items.filter(i => ISSUE_KEY_RE.test(i.key + ' ')).map(i => i.key)
+      let got = 0
+      for (const key of keys) {
+        const issue = await fetchJiraIssue($, key)
+        if (issue === null) { error = jiraNote; break }
+        items = mergeJira(items, key, issue, op.at, op.by); got++
+      }
+      if (got) changed = true
+      workNote = error ? `匯入失敗：${error}` : `${got} 張，${new Date().toLocaleTimeString('zh-TW', { hour12: false })} 匯入`
+      logEvent($, 'workImport', { keys, got, by: op.by, ...(error ? { error } : {}) })
+    } else {
+      const r = applyWorkOp(items, op)
+      error = r.error
+      if (!error) { items = r.items; changed = true; logEvent($, 'work', { action: op.action, key: r.key ?? op.key ?? null, by: op.by, ...(op.status ? { status: op.status } : {}) }) }
+      else logEvent($, 'workRefused', { action: op.action, key: op.key ?? null, by: op.by, error })
+    }
+    if (path) await $.process.run(['rm', '-f', path], { timeoutMs: 5000 })
+    // an edit applied is deleted, so the collection does not grow with every click; a refused one stays, marked
+    // failed with the reason, for a look by hand (the page does not read them back)
+    if (doc && !error) await adCall($, { action: 'delete', url: OFFICE_URL, collection: WORK_EDITS, doc_id: String(doc.data.id), ...(doc.version !== undefined ? { if_version: doc.version } : {}) })
+    else if (doc) await adCall($, { action: 'update', url: OFFICE_URL, collection: WORK_EDITS, doc_id: String(doc.data.id), data: { state: 'failed', error }, ...(doc.version !== undefined ? { if_version: doc.version } : {}) })
+  }
+  if (changed) {
+    workState = { items, at: Date.now() }
+    workBody = JSON.stringify(workState)
+    workParent = workParentsOf(items)
+    await $.process.run(['mkdir', '-p', workDir()], { timeoutMs: 5000 }).catch(() => {})
+    await $.fs.write(workFile(), workBody)
+  }
+  if (workBody !== workSynced) {
+    if (await putDoc($, WORK, 'list', { ...workState, jiraSite: cfg.jira?.site ?? null })) workSynced = workBody
+    else report($, 'work list not written to the page')
+  }
+}
+const WORK_CONTEXT = (n: number) => `# Work list (Session Office)\nThe office's work list has ${n} item${n === 1 ? '' : 's'}: what the user works on (tickets, or items of their own), each with a status, a parent, links to other items and a note. Read it with the \`work\` tool (action \`list\`) before answering what the user has on hand, the state of a ticket or how tickets relate; add what you start on with \`work add\`, and keep its status and note current as you go. The page shows this list, so the user reads it there.`
+const workText = (items: WorkItem[], site: string | null) => {
+  if (!items.length) return 'The work list is empty. Add what the user works on with `work add` (key: a ticket key or a short name, and a title).'
+  const link = (l: WorkLink) => `${l.kind} ${l.key}`
+  const lines = items.map(i => `${i.key} [${i.status}${i.status === '等人' && i.waiting ? `：${i.waiting}` : ''}] ${i.title}${i.parent ? ` · ↳ ${i.parent}` : ''}${i.links.length ? ` · ${i.links.map(link).join('、')}` : ''}${i.source ? ` · Jira: ${i.source.gone ? 'read failed' : i.source.status}${i.source.type ? ` (${i.source.type})` : ''}` : ''}${i.note ? `\n  ${i.note.replace(/\n/g, '\n  ')}` : ''}`)
+  return `Work list (${items.length})${site ? `, tickets at ${site}/browse/<key>` : ''}:\n${lines.join('\n')}`
 }
 
 // The headings follow the page's 中 / EN switch (prefs/lang, copied to lang.json by the bridge), and `language` in
@@ -2893,7 +3072,7 @@ async function bridgeTick($: EngineInterface) {
     // a bridge just started (or reloaded) checks twice before it syncs: two started together both find the page
     // empty the first time, and the second check, after each has written its heartbeat, tells which one stands by
     if (clearChecks < 2) { lastTick.note = '剛啟動：再看一次頁面上有沒有另一台橋接，才開始同步'; return }
-    if (tickCount === 4 || tickCount % JIRA_EVERY === 0) { lastTick.note = '抓 Jira'; await syncJira($) }
+    if (tickCount >= 3) { try { await syncWork($, tickCount % 2 === 0) } catch (error) { report($, `work: ${String(error).slice(0, 200)}`) } }
     if (tickCount === 3 || tickCount % 2 === 0) await syncCodex($, tickCount === 3 || tickCount % CODEX_EVERY === 0)
     if (tickCount % (JIRA_EVERY * 30) === 0) {
       await $.process.run(['find', imagesDir(), filesDir(), '-type', 'f', '-mtime', '+7', '-delete']).catch(() => {})
@@ -3193,6 +3372,7 @@ function estimateContextAfterCompaction($: EngineInterface, fallback?: number) {
 
 // the project board rides along with the next prompt whenever it changed since it was last shown
 let boardShown = ''
+let workShown = false
 // the role rules are long and stay in the conversation once sent: they ride along again only after a compaction
 // (which may drop them), a /clear or a change, as the board does
 let roleShown = '', shownFor = '', shownSince = 0
@@ -3237,7 +3417,7 @@ async function turnContext($: EngineInterface, text: string, base: string[]): Pr
     const marked = await todoMarked($, me.id, todoItems(await $.fs.read(todoPath(me.id)).catch(() => '')))
     if (marked.length) context.push(TODO_MARKED_CONTEXT(marked))
   }
-  if (me && (me.id !== shownFor || (await lastCompactAt($)) > shownSince)) { boardShown = roleShown = ''; shownFor = me.id; shownSince = Date.now() }
+  if (me && (me.id !== shownFor || (await lastCompactAt($)) > shownSince)) { boardShown = roleShown = ''; workShown = false; shownFor = me.id; shownSince = Date.now() }
   if (me) {
     try {
       // only the lead's card and the user's ride along: members' progress cards (gone since 2026-12-07) were re-sent to
@@ -3249,6 +3429,7 @@ async function turnContext($: EngineInterface, text: string, base: string[]): Pr
         boardShown = shown
       }
     } catch { /* no board yet */ }
+    if (!workShown) { const n = (await readWork($)).items.length; if (n) { context.push(WORK_CONTEXT(n)); workShown = true } }
   }
   const mate = teammateOf(e.text)
   let leadReport = false
@@ -3520,7 +3701,7 @@ export const register: Register = on => {
       loadStep = 'model'
       await noteModel($)
       await setProject($)
-      logEvent($, 'load', { state: me.state, project: me.project ?? null, projectBy: me.projectBy ?? null, topic: ((fromDaemon ? undefined : await $.env.get('CLAUDE_OFFICE_PROJECT')) ?? '').trim() || null })
+      logEvent($, 'load', { state: me.state, ...(lateState ? { late: lateState } : {}), project: me.project ?? null, projectBy: me.projectBy ?? null, topic: ((fromDaemon ? undefined : await $.env.get('CLAUDE_OFFICE_PROJECT')) ?? '').trim() || null })
       eventsReady = true
       if (me.role) {
         const r: Roster = { role: me.role, lead: me.lead ?? null, cap: me.cap ?? null, project: me.projectManual ?? rootOf(me.project) ?? null }
@@ -3566,6 +3747,27 @@ export const register: Register = on => {
         })
       } catch (error) { report($, `task tool not registered: ${String(error)}`) }
       try {
+        // the two Jira actions exist only in an office with Jira: without it a session never sees them
+        const jiraActions = cfg.jira ? ['import', 'inbox'] : []
+        await $.tool.register({
+          name: 'work',
+          description: "Session Office work list: what the user works on (tickets, or items of their own), each with a status, a parent, links and a note; the page shows it. `list` reads it; `add` a card (key: a ticket key such as PROJ-7 or a short name such as vm-upgrade, and a title); `update` its status (待做, 進行中, 等人 with `waiting`, 完成), parent, note or title; `link` two cards (kind: what `to` is to `key`: 相關, 後續, 前置, 擋住, 被擋); `unlink`; `remove`" + (cfg.jira ? "; `import` fetches the named Jira tickets into cards (keys), or refreshes the Jira cards already listed when none are named; `inbox` lists the user's open Jira tickets that are not on the list yet, without adding any: for when the user asks what is new on Jira, or whether anything is waiting for them" : '') + ". Keep what you work on current here: add it when you start, move its status as it goes.",
+          inputSchema: { type: 'object', properties: {
+            action: { type: 'string', enum: ['list', 'add', 'update', 'link', 'unlink', 'remove', ...jiraActions] },
+            key: { type: 'string', description: 'The card: a ticket key (PROJ-7) or a short name (letters, digits, hyphens; up to 31 characters).' },
+            title: { type: 'string', description: 'add (required) or update: one short line.' },
+            status: { type: 'string', enum: WORK_STATUS },
+            waiting: { type: 'string', description: 'With status 等人: who or what it waits on.' },
+            parent: { type: 'string', description: "The parent card's key (a sub-ticket's parent ticket); empty clears it." },
+            note: { type: 'string', description: 'A few lines on where it stands, what it depends on; empty clears it.' },
+            to: { type: 'string', description: 'link / unlink: the other card.' },
+            kind: { type: 'string', enum: Object.keys(WORK_LINKS), description: 'link: what `to` is to `key`.' },
+            ...(cfg.jira ? { keys: { type: 'array', items: { type: 'string' }, description: 'import: the Jira tickets to fetch; none refreshes the Jira cards already on the list.' } } : {}),
+          }, required: ['action'] },
+          isDeferred: false,
+        })
+      } catch (error) { report($, `work tool not registered: ${String(error)}`) }
+      try {
         await $.tool.register({
           name: 'hire',
           description: "Session Office, for a project lead only: open a new member session for your project with its first dispatch. Only after the user approved the plan, and within the member limit.",
@@ -3597,7 +3799,7 @@ export const register: Register = on => {
         })
       } catch (error) { report($, `handover tool not registered: ${String(error)}`) }
       await $.process.run(['mkdir', '-p', taskPostDir(), hiresDir(), dirname(handoffPath('x'))], { timeoutMs: 5000 }).catch(() => {})
-      await $.process.run(['mkdir', '-p', boardPostDir()], { timeoutMs: 5000 }).catch(() => {})
+      await $.process.run(['mkdir', '-p', boardPostDir(), workPostDir()], { timeoutMs: 5000 }).catch(() => {})
       $.clock.after(15_000, () => { void startupCheck($) })
     }
 
@@ -3733,6 +3935,39 @@ export const register: Register = on => {
     await $.fs.write(`${taskPostDir()}/${me.id}-${at}.json`, JSON.stringify(op))
     return { result: a.action === 'add' ? 'Added; the bridge numbers it within a few seconds (`list` then shows the number).' : `Task #${a.no} updated; the page shows it within a few seconds.` }
   })
+  // by pattern: the engine's generated tool-name type lists only the tools that exist when it is built, and this one is new
+  on('tool.call', { tool: /^mcp__office__work$/ }, async ($, e) => {
+    if (!(await deskLoaded($)) || !me) return { deny: 'This session has no desk in Session Office.' }
+    const a = e as unknown as Partial<Omit<WorkOp, 'action'>> & { action?: string }
+    if (a.action === 'list') return { result: workText((await readWork($)).items, cfg.jira?.site ?? null) }
+    if (a.action === 'inbox') {
+      if (!cfg.jira) return { result: 'Jira is not set up in this office (config.json has no `jira`), so there is no inbox to ask. The user adds cards by hand (the box on the page, or `work add`); to connect Jira, the user runs `install/install.sh --jira` or `office-setup jira`.' }
+      const issues = await fetchJiraQuery($)
+      if (!issues) return { result: `Jira could not be asked: ${jiraNote}. Nothing was added.` }
+      const fresh = workInbox(issues, (await readWork($)).items)
+      if (!fresh.length) return { result: `Jira has ${issues.length} open ticket(s) of yours and every one is on the work list already. Nothing was added.` }
+      const lines = fresh.map(i => `${i.key} [${i.status}] (${i.type}) ${i.summary}${i.parent ? ` · ↳ ${i.parent}` : ''}`)
+      return { result: `${fresh.length} of your ${issues.length} open Jira ticket(s) are not on the work list (tickets at ${cfg.jira.site}/browse/<key>):\n${lines.join('\n')}\nNothing was added: tell the user, and import the ones they name with \`work import keys=[...]\`.` }
+    }
+    const by = me.title || me.label, at = Date.now()
+    if (a.action === 'import') {
+      if (!cfg.jira) return { result: 'Jira is not set up in this office (config.json has no `jira`), so nothing is fetched. Add the card by hand with `work add`; to connect Jira, the user runs `install/install.sh --jira` (or `office-setup jira` in the container).' }
+      const keys = (a.keys ?? []).map(k => String(k).trim()).filter(Boolean)
+      const bad = keys.find(k => !WORK_KEY_RE.test(k))
+      if (bad) return { deny: `"${bad}" is not a ticket key.` }
+      await $.fs.write(`${workPostDir()}/${me.id}-${at}.json`, JSON.stringify({ by, at, action: 'import', keys } satisfies WorkOp))
+      return { result: keys.length ? `Fetching ${keys.join(', ')} from Jira; the bridge updates the list within about ten seconds (then \`list\` shows them).` : 'Refreshing the Jira cards on the list; the bridge does it within about ten seconds.' }
+    }
+    if (!['add', 'update', 'link', 'unlink', 'remove'].includes(String(a.action))) return { deny: 'action is list, add, update, link, unlink, remove or import.' }
+    const op: WorkOp = { by, at, action: a.action as WorkOp['action'] }
+    for (const k of ['key', 'title', 'status', 'waiting', 'parent', 'note', 'to', 'kind'] as const) if (a[k] !== undefined) (op as Record<string, unknown>)[k] = String(a[k])
+    // the same checks the bridge makes, so a refusal comes now and not in the events log
+    const r = applyWorkOp((await readWork($)).items, op)
+    if (r.error) return { deny: r.error + '.' }
+    if (op.status === '等人' && !String(op.waiting ?? '').trim()) return { deny: '等人 needs `waiting`: who or what it waits on.' }
+    await $.fs.write(`${workPostDir()}/${me.id}-${at}.json`, JSON.stringify(op))
+    return { result: `${r.key}: ${op.action} noted; the page shows it within a few seconds.` }
+  })
   on('tool.call', { tool: 'mcp__office__board' }, async ($, e) => {
     if (!(await deskLoaded($)) || !me) return { deny: 'This session has no desk in Session Office.' }
     const { action, text, include_archived } = e as unknown as { action?: string; text?: string; include_archived?: boolean }
@@ -3813,7 +4048,7 @@ export const register: Register = on => {
           `角色：${isBridge ? '橋接' : '工作視窗'}`,
           `最近一輪：${lastTick.at ? Math.round((Date.now() - lastTick.at) / 1000) + ' 秒前' : '無'} · ${lastTick.note}`,
           `工具：${toolReady ? (dbTools === 'new' ? 'claude-artifacts 已載入' : 'ArtifactData 已載入') : '資料庫工具未載入'}`,
-          ...(isBridge ? [`Jira：${jiraNote}`] : []),
+          ...(isBridge ? [`工作清單：${workNote}`, `Jira：${jiraNote}`] : []),
         ].join('\n'),
       }
     }

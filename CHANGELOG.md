@@ -25,6 +25,32 @@ under **Unreleased**.
 
 ### Changed
 
+- **The Jira column is now a work list.** The page's right-hand column shows what you
+  work on (tickets, or items of your own) with a status (待做, 進行中, 等人, 完成), a
+  parent, links between items (相關, 後續／前置, 擋住／被擋) and a note. Sessions keep it
+  with the office `work` tool (add, update, link, unlink, remove, import); you add a card
+  in the column's box, change a status, tick one done, or remove one; an unfolded card
+  shows its note, its Jira state and its relations, each a jump to that card; 依母單 nests
+  sub-items under their parent. A card done for 7 days leaves the column (the file keeps
+  it). Jira is optional and no longer polled: `work import` fetches the tickets a session
+  names (or refreshes the Jira cards already listed), keeping what a person wrote, and
+  `work inbox` lists your open Jira tickets (`jira.jql`) not on the list yet, adding none,
+  for when you ask a session what is new on Jira without opening it (an office
+  without Jira has neither action in the tool); the
+  installer no longer asks for Jira (`install.sh --jira`, `office-setup jira` still
+  connect it, for ticket links and imports). A team's desks are grouped by a card's
+  parent now, which Jira's parent field did before, so a team without Jira can set it.
+  Data: `~/.claude/office/work/work.json`, the page's `work/list` and `workEdits` (an edit applied is
+  deleted; a refused one stays, marked failed with the reason).
+- **A work secretary**, at the desk after the usage analyst's (問 Codex row on a phone): her
+  panel shows where the list stands (cards by status, who each 等人 card waits on), and
+  with Jira, the open tickets of yours not on the list yet, checked once when the panel
+  opens (再查一次 asks again; nothing on a schedule), each with an import button, the not
+  started ones by default (a filter by stage shows the rest: in progress, or from status 400
+  on, done and only followed, when the workflow numbers its statuses); ask her
+  about the list and she answers from the page the way the analyst does, on the usage of
+  whoever opens the page. Without Jira the panel has the list's state and the questions,
+  and one line saying Jira would add the new tickets. Data: `work/inbox`.
 - Install in three steps: install Claude Code, run
   `git clone … && cd session-office && install/setup.sh`, open the page.
   `install/setup.sh` logs you in to Claude Code, draws default characters, and
@@ -212,7 +238,25 @@ under **Unreleased**.
   (`install/test-todo.mjs`).
 
 ### Fixed
+- Page: the new-session window closed as soon as it sent, so a request the bridge refused (a folder not mounted in the container) was seen only as a small line in the sidebar. The window now offers only mounted folders, refuses an unmounted one before sending, and stays open until the bridge says opened or why not.
+- Page: a decision list with a question answered in words (a date, with no (a)/(b) options) between option questions left every option untappable; the page now counts such a question in its place and leaves only it without options to tap.
 
+- `install/container/run.sh` run again to update Claude Code kept the old version: `latest` was the same build
+  argument as before, so Docker reused the cached layer. It now looks the latest version number up on npm (with
+  the image's node when this computer has none) and builds with that; the README says the rebuild ends every
+  session in the container.
+- A desk whose turn ended as the mod reloaded (every deploy) stayed 工作中 on the page, over 等你回覆 and
+  its new report: the fresh copy of the mod had read the desk before the turn ended, and the old copy, finding
+  itself replaced, wrote nothing. The old copy now leaves its last state in `last/<id>.json`, and the fresh copy
+  takes over the newer of that and the desk file a moment after it takes the desk (`late` in the load event).
+- A desk that said 工作中 while nothing ran (2026-12-24: one for two hours, through two more reloads, until a
+  new instruction opened a turn) now goes back to idle on its own after 10 minutes with no turn step, as
+  `/office pause` does for a desk with no turn; the activity says 狀態已校正, the event is `stateHeal`. A desk
+  waiting on a permission or question, background work, a held report, an instruction on its way or a model
+  switch is left alone, and a step that comes later puts it back to 工作中. `install/test-stuck-working.mjs`.
+- A session's effort left the page each time the mod reloaded (every deploy) and came back only at its next
+  request, so an idle desk showed none. A reload now keeps it; across a resume it keeps the session's default,
+  not a level picked on the page for the old process.
 - A desk whose session had ended stayed on the page after the container restarted: process ids start over there,
   and `kill -0` took the old id for alive when it now named another process or a thread. A pid now counts only
   when it is a process that started before the desk; an /exit from the page no longer ends such an unrelated process.

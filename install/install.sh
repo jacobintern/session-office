@@ -87,11 +87,9 @@ if [ ! -f "$office/config.json" ]; then
   chmod 600 "$office/config.json"
   echo "Wrote $office/config.json."
   [ -n "$url" ] || echo "Set officeUrl in it once the page is published."
-  if [ -t 0 ]; then
-    read -r "yn?Connect Jira now? [y/N] " || true
-    [[ "$yn" == [yY]* ]] && ask_jira
-  fi
+  # Jira is not asked here: the page's work list needs none; `install.sh --jira` connects it for ticket links and imports
   echo "The optional features (Codex, tutor, analyst, city, folders) are chosen on the page: it asks on your first visit."
+  echo "To link the work list's tickets to Jira and import tickets from it: install/install.sh --jira"
 else
   echo "Kept the existing $office/config.json."
 fi

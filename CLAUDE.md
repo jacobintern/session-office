@@ -13,7 +13,8 @@ page → `desks` / `requests` docs → bridge → ~/.claude/office/inbox/<id>.js
 
 | Doc (page reads it in the `onSnapshot` block) | Written by (register.tsx) | Rendered by (page) |
 |---|---|---|
-| `meta/jira`, `meta/config` | `syncJira`, `loadConfig` | `renderJira`, `applyConfig` |
+| `meta/config` | `loadConfig` | `applyConfig` |
+| `work/list` (the work list; the page's edits come back as `workEdits`), `work/inbox` (the Jira tickets not on it, for the work secretary's panel) | `syncWork` (`applyWorkOp`, `mergeJira` for a Jira import, `fetchJiraIssue`; `work inbox` asks `fetchJiraQuery` in the session) | `renderWork`, `workCard` |
 | `prefs/lang` (written by the page's 中 / EN switch) | `heartbeat` copies it to `lang.json`; `readUiLang`, `LANG_CONTEXT` | `LANG_CHOSEN` |
 | `meta/codex`, `codexAsks` | `syncCodex`, `serveCodexAsks` | `drawCodex`, `openCodex`, `renderCodex` |
 | `meta/usage`, `meta/bridge` | `recordUsage`, `heartbeat` | `analystText`, `judgeBridge` (header light) |

@@ -90,6 +90,43 @@
   .ticket .foot .parent { font-family: var(--mono); }
   .ticket .dog { font: inherit; font-size: .75rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--ok); background: none; color: var(--ok); cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ticket .dog:hover { background: var(--ok); color: var(--bg); }
+  .w-view { display: inline-flex; gap: 2px; }
+  .w-view button { font: inherit; font-size: .72rem; font-weight: 600; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); background: none; color: var(--muted); cursor: pointer; }
+  .w-view button.on { border-color: var(--accent); color: var(--accent); }
+  .w-add { display: flex; gap: 6px; }
+  .w-add input { flex: 1; min-width: 0; font: inherit; font-size: .82rem; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); }
+  .w-add button { font: inherit; font-size: .78rem; font-weight: 600; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--line); background: none; color: var(--fg); cursor: pointer; }
+  .w-add button:hover, .w-view button:hover { color: var(--accent); border-color: var(--accent); }
+  .w-inbox { margin-top: 10px; font-size: .84rem; }
+  .w-ihead { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 0 0 4px; }
+  .w-ipick { margin-left: auto; font-size: .75rem; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
+  .w-ipick select { font: inherit; font-size: .75rem; padding: 2px 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); }
+  .w-ihead button, .w-irow button { font: inherit; font-size: .75rem; padding: 2px 8px; border: 1px solid var(--line); border-radius: 6px; background: none; color: var(--fg); cursor: pointer; white-space: nowrap; }
+  .w-ihead button:hover, .w-irow button:hover { color: var(--accent); border-color: var(--accent); }
+  .w-irow { display: flex; gap: 8px; align-items: baseline; padding: 5px 0; border-top: 1px solid var(--line); }
+  .w-irow .key { font-weight: 600; color: inherit; } .w-irow .st { color: var(--muted); white-space: nowrap; } .w-irow .t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .ticket.work.pending { opacity: .55; }
+  .ticket.work.flash { animation: w-flash 1.2s ease-out; }
+  @keyframes w-flash { 0% { box-shadow: 0 0 0 3px var(--accent); } 100% { box-shadow: 0 0 0 0 transparent; } }
+  @media (prefers-reduced-motion: reduce) { .ticket.work.flash { animation: none; outline: 2px solid var(--accent); } }
+  .ticket .w-status { font: inherit; font-size: .72rem; padding: 0 2px; border: 1px solid transparent; border-radius: 4px; background: none; color: var(--muted); cursor: pointer; max-width: 6em; }
+  .ticket .w-status:hover, .ticket .w-status:focus-visible { border-color: var(--line); color: var(--fg); }
+  .ticket .chk { font: inherit; font-size: .95rem; line-height: 1; padding: 0 2px; border: 0; background: none; color: var(--muted); cursor: pointer; flex: none; }
+  .ticket .chk:hover { color: var(--accent); }
+  .ticket button.sum { font: inherit; text-align: left; padding: 0; border: 0; background: none; color: var(--fg); cursor: pointer; }
+  .ticket.open button.sum { -webkit-line-clamp: unset; }
+  .ticket .rel { font: inherit; font-size: .74rem; font-family: var(--mono); padding: 0 6px; border-radius: 999px; border: 1px solid var(--line); background: none; color: var(--muted); cursor: pointer; }
+  .ticket .rel:hover { color: var(--accent); border-color: var(--accent); }
+  .ticket .body { display: grid; gap: 6px; font-size: .8rem; border-top: 1px solid var(--line); padding-top: 6px; }
+  .ticket .body .note { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
+  .ticket .body .src { color: var(--muted); }
+  .ticket .rels { display: grid; gap: 2px; }
+  .ticket .relrow { font: inherit; font-size: .78rem; text-align: left; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; background: none; color: var(--fg); cursor: pointer; overflow-wrap: anywhere; }
+  .ticket .relrow:hover { border-color: var(--accent); }
+  .ticket .w-rm { font: inherit; font-size: .74rem; justify-self: start; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); background: none; color: var(--muted); cursor: pointer; }
+  .ticket .w-rm:hover { color: var(--accent); border-color: var(--accent); }
+  .kids { display: grid; gap: 6px; margin-left: 14px; padding-left: 8px; border-left: 2px solid var(--line); }
+  .feed button:focus-visible, .feed input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 20px; }
   h1 { font-family: var(--display); font-weight: 700; font-size: 1.35rem; letter-spacing: .02em; margin: 0; text-wrap: balance; }
   .sub { color: var(--muted); font-size: .9rem; margin: 0; }
@@ -554,6 +591,20 @@
     </div>
   </div>
 
+  <div class="modal" id="worksec" hidden>
+    <div class="panel" role="dialog" aria-modal="true" aria-labelledby="k-title">
+      <header><span class="label" id="k-title">工作秘書</span><span class="meta" id="k-hint">清單的狀況；接了 Jira，開面板時查一次新派的票</span><button type="button" class="close" id="k-close" aria-label="關閉">×</button></header>
+      <div class="body">
+        <div class="report" id="k-report"></div>
+        <div class="w-inbox" id="k-inbox"></div>
+        <div class="tpairs" id="k-chat"></div>
+        <div class="sent" id="k-state" hidden></div>
+      </div>
+      <form class="reply" id="k-form"><textarea id="k-text" rows="3" maxlength="4000" placeholder="問秘書"></textarea><button type="submit" id="k-go">問秘書</button><button type="button" class="ghost" id="k-stop" hidden>停止</button></form>
+      <button type="button" class="panel-back" id="k-back">‹ 回清單</button>
+    </div>
+  </div>
+
   <div class="modal" id="codexq" hidden>
     <div class="panel" role="dialog" aria-modal="true" aria-labelledby="c-title">
       <header><span class="label" id="c-title">問 Codex</span><span class="meta" id="c-hint">唯讀：只查不改檔；在背景跑，答案會回到這裡</span><button type="button" class="close" id="c-close" aria-label="關閉">×</button></header>
@@ -604,10 +655,11 @@
   </div>
   </main>
 
-  <aside class="feed" id="feed" aria-label="Jira">
-    <h2><span id="j-title">Jira 我的票</span> <span class="meta" id="j-meta">還沒同步</span></h2>
-    <div class="warn" id="j-warn" hidden></div>
-    <div id="j-groups"><div class="none">等橋接視窗抓 Jira（每 2 分鐘一次，需要在 <code>~/.claude/office/config.json</code> 設定 <code>jira</code>）。</div></div>
+  <aside class="feed" id="feed" aria-label="工作清單">
+    <h2><span id="w-title">工作清單</span> <span class="w-view"><button type="button" id="w-by-status" class="on">依狀態</button><button type="button" id="w-by-parent">依母單</button></span> <span class="meta" id="w-meta">還沒同步</span></h2>
+    <form id="w-add" class="w-add"><input id="w-add-text" placeholder="PROJ-7 標題…" maxlength="160" autocomplete="off"><button type="submit">加入</button></form>
+    <div class="warn" id="w-warn" hidden></div>
+    <div id="w-groups"><div class="none">等橋接同步工作清單。</div></div>
   </aside>
 </div>
 
@@ -688,6 +740,10 @@
       tutorThinking: '老師想一下…', tutorRow: '翻譯中…', tutorMissing: '有幾段沒翻到，可以把那幾段再貼一次。', tutorTrunc: '太長被截斷了，後面的段落請分批貼。',
       tutorSep: '以下是新的翻譯，老師不記得上面的對話', tutorOff: '這裡叫不到 Claude（要在 claude.ai 上開這個頁面）。', tutorDenied: '這個頁面沒有被允許使用 Claude。重新整理後再按一次，會再問你一次。',
       tutorRate: 'Claude 的用量或次數到上限了，等一下再試。', wordTag: '今日一字', wordHead: '今日一字', wordEx: '例句：', wordMiss: '常見誤用：', wordPast: '之前的字（{n}）', wordMaking: '老師在挑今天的字…', wordNone: '今天的字還沒挑好，下次打開再試。', tutorFail: '沒有完成（{code}），可以再按一次。',
+      wsTitle: '工作秘書', wsHint: '清單的狀況；接了 Jira，開面板時查一次新派的票（預設只列還沒開工的）', wsPh: '問秘書，例如「PROJ-42 底下還有哪些沒做」「有什麼在等人」（Enter 送出，Shift+Enter 換行）', wsAsk: '問秘書',
+      wsSummary: '**清單狀況**', wsNone: '清單是空的：在右欄的輸入框加，或叫 session 加。', wsCount: '- {s}：{n} 張', wsWaiting: '- {k} 等 {w}',
+      wsInbox: 'Jira 還沒列進清單的票', wsRefresh: '再查一次', wsFetching: '查 Jira 中…', wsChecked: '{ago}查的', wsInboxNone: 'Jira 上指派給你、未關的票都在清單上了。', wsFetchFailed: '查 Jira 失敗：{e}', wsNoJira: '這個辦公室沒接 Jira；接上後她會順便列新派的票。', wsImport: '匯入', wsFilter: '篩選', wsCatNew: '未開工（000～100）', wsCatBusy: '進行中（200～350）', wsCatFollow: '追蹤中（400 以後）', wsCatAll: '全部', wsInboxFiltered: '這個篩選裡沒有票；另外 {n} 張在其他篩選。',
+      wsRole: '你是一位軟體工程師的工作秘書，管的是他的工作清單（票或自訂項目，各有狀態、母單、關聯、備註）和 Jira 上還沒列進清單的票。',
       analyst: '用量分析師', analystHint: '照最近的消耗速度預估額度，數字由橋接每分鐘記一次', analystPh: '問分析師，例如「哪個 session 最燒」「要不要先交接」（Enter 送出，Shift+Enter 換行）', analystAsk: '問分析師',
       cxTitle: '問 Codex', cxHint: '唯讀：只查不改檔；在背景跑，答案會回到這裡', cxPh: '問 Codex，例如「這個 repo 的金流 callback 在哪裡處理」（Enter 送出，Shift+Enter 換行）', cxCwd: '資料夾', cxNew: '新對話', cxStop: '停止', cxPending: '排隊中…', cxRunning: 'Codex 查資料中…（{s}）', cxFailed: '失敗：{e}', cxCancelled: '已停止', cxCancelling: '停止中…', cxNewNext: '下一題會開新對話', cxFollow: '接續上一題（{cwd}）', cxFresh: '新對話（{cwd}）', cxNoBridge: '橋接沒在跑，問題會排隊到它回來', evGuard: '警衛', evTitle: '警衛：最近事件', evHint: '每個 session 的載入、收到指令、狀態和專案改變；完整紀錄在這台 Mac 的 ~/.claude/office/events.log', evFilter: '只看', evAll: '全部 session', evEmpty: '還沒有事件。橋接會把 ~/.claude/office/events.log 最近 100 筆同步到這裡。', evLoad: '重新載入：專案 {p}', evNoProject: '重新載入：沒有專案', evInstr: '收到指令「{x}」', evState: '{a} → {b}', evProject: '專案 {a} → {b}', evFailed: '指令沒送到：{x}', evNone: '（無）', evWake: '{b} 貼了新卡，叫醒 {a} 去讀', evTask: '任務 #{n}「{t}」→ {s}', evHire: '{a} 找了 {b}', evDismiss: '解散 {b}', routedNote: '（頁面已把第 {items} 題的回覆直接送到「{who}」，不用再轉達；成員約半分鐘內會收到，在那之前它說沒收到是正常的。）', routedText: '我在「{lead}」那桌回覆了要你執行的這題：\n題目：{q}\n我的回答：{a}', evForward: '把 {a} 沒交出去的問題轉給 {b}', evCtxWarn: '{a} 的對話用到 {p}%，通知 {b} 換人接手', routeMissed: '第 {items} 題的回覆要直接送到「{who}」，但對不上：{why}。補上題號（例如「1. a」）再送；再按一次送出就只交給這桌。', routeNoNumber: '回覆裡沒有題號', noNumber: '有 {n} 題，這個回覆沒寫題號，它分不出是哪一題。補上題號（例如「1. a 2. b」）再送；再按一次送出就照原樣送。', routeNoDesk: '那桌現在不在線上', ovHead: '專案', ovWrap: '收尾', ovWrapSure: '確定收尾？', ovWrapHint: '請組長收尾：盤點任務和 MR、沒做完的寫交接、回顧、解散成員；按兩下才會送出', wrapText: '收尾這個專案', ovDone: '{d}/{t} 完成', ovNoTasks: '還沒有任務', ovPlanning: '組長規劃中', ovAsks: '要你決定（點一下打開回覆）', ovDesk: '到電腦前再做', ovDeskHint: '{who} 的待處理：只有你本人在電腦前做得了', ovAskHint: '打開 {who} 回覆', ovStuckOthers: '卡住（等別人）', ovPlan: '計畫：{d}/{t} 達成', ovDev: '⚠ 偏離 {n} 次', ovFmt: '格式 {n} 次', todoHead: '待處理', todoAskHint: '要交代或請教這條：輸入框帶入它的代號，送出時頁面會把原文附給它', todoAskPrefix: '{r}：', todoRef: '待{n}', todoRefNote: '（{r} 是待處理「{t}」）', todoMark: '✓ 好了', todoMarkHint: '標記這條已處理：不會叫醒它，那桌下次收到你的訊息時會用「✓ 做完」移掉', todoUnmark: '取消', todoUnmarkHint: '取消標記（它還沒移掉之前都可以取消）', todoAll: '目前全部 {n} 條', todoNone: '目前沒有待處理', devPlan: '沒照計畫', devFmt: '格式', ovDevHead: '偏離紀錄（近 7 天，Session Office 抓到並提醒過的）', devKind: { leadHandsOn: '組長自己動手', leadSoloReply: '組長長篇回覆沒派工', todoDrift: '待辦對不上', localFile: '叫你開本機檔案', memberQuiet: '成員沒消息', memberStopped: '成員停下來沒回報', selfVerify: '實作者想自己驗收' }, ovClear: '沒卡', ovWaitYou: '等你 {n} 件', ovWait: '（等 {w}，{d}）', cxEmpty: '還沒問過。問題會交給橋接在背景用 `codex exec` 唯讀模式回答，三天後自動清掉。',
       anForecast: '**額度預估**', anRank: '**各 session 花費**（還在線上的）', anNoData: '還沒有用量紀錄（橋接每分鐘記一次，剛開始要等幾分鐘）。', anNoDesk: '沒有在線上的 session。',
@@ -695,7 +751,7 @@
       anCols: '| session | 花費 | context 剩 |\n|---|---:|---:|', anRole: '你是一位軟體工程師的 Claude 用量分析師。',
       copyCode: '複製', project: '專案：', projectNone: '未指定（按 ✎ 輸入話題，同話題的 session 就共用公佈欄）', projectByManual: '你指定的', projectByTicket: '分支票號', projectByTitle: '桌名票號', projectByRepo: 'repo', projectByParent: '母單', projectHint: 'Enter 存檔、Esc 取消；留空改回自動判斷（桌名票號、分支票號或 repo）', mates: '同專案：', matesNone: '沒有其他同事', boardSum: '公佈欄：{p}（{n}）', boardEmpty: '還沒有人貼卡。每位成員一張卡：你和同專案的每個 session 各一則，再貼就換掉自己那則；session 下一句開始前會自動讀到。', boardPh: '你的卡：要給同專案所有 session 知道的事…（Enter 送出，會換掉你上一則）', boardPost: '貼上去', boardDel: '刪除', boardArchived: '封存（{n}）：被新的卡換掉，或那位已離開', boardTopic: '主題 {t}', rename: '改名', renameHint: 'Enter 存檔、Esc 取消；留空會改回顯示第一句任務', bgWait: '等背景工作', bgLine: '⏳ 已等 {t}{more}・{d}', bgMore: ' ＋{n}', replyHint: '也可以直接說：回顧一下、幫我 code review、驗收一下、交接', modelPick: '模型：{m}', modelSwitching: '換成 {m} 中…', effortLabel: 'effort {e}', effortPick: 'effort：{e}', effortHint: '下一輪就生效，不用重開；只改這個 session，不動新 session 的預設', capPick: '成員上限：{n}', capHint: '組長下一次 hire 就照新的上限，不會啟動新的一輪', lowUse: '你的 5 小時用量只剩 {p}%。用完之後 session 就寫不了交接，建議現在先交接。', handoff: '請它交接', handoffSent: '已請它交接，寫好後會回來匯報', codexReady: '交接寫好了，可以交給 Codex 接手', codexGo: '開 Codex 接手', codexSent: '已請橋接在新分頁開 Codex', copyName: '複製傳訊名稱', copyNameHint: '要別的 session 傳訊息給它時，用這個名字', dupName: '撞名', dupHint: '跟另一位同事同名，用名字傳訊會分不清；用 /office name 改名',
       seatN: '{n} 號 · ', rosterHead: '{n} 個 session，{live} 個在線', rosterNone: '還沒有 session',
-      jiraMeta: '{n} 張 · {ago}', jiraStale: '超過 10 分鐘沒更新，看一下橋接視窗（/office status）。', jiraEmpty: '沒有指派給你的未完成票。',
+      workMeta: '{n} 項未完成 · {ago}', workAddHint: '格式：票號或代號，空一格，標題（例如 PROJ-7 稽核紀錄遮罩）。', workEmpty: '還沒有卡片。在上面輸入「票號 標題」，或跟 session 說把票加進去。', workCustom: '自訂', workKids: '子項 {n}', workChild: '子項', workJira: 'Jira：{s}（{ago}）', workJiraGone: 'Jira 讀不到這張票（刪了或沒權限）', workMarkDone: '標成完成', workReopen: '改回待做', workStatusPick: '改狀態', workToggle: '展開／收起', workJump: '跳到那張卡', workNotListed: '{k} 不在清單上', workRemove: '移除', workRemoveSure: '再按一次確定移除', workEditFailed: '寫不進去，等一下再試一次。', byStatus: '依狀態', byParent: '依母單', workAdd: '加入', workAddPh: 'PROJ-7 標題…',
       code: '（程式碼）',
       askOpts: '它在等你回答：點選項，或直接在下面打字回答（terminal 也能答，先答的算數）。', askOld: '它在 terminal 問你問題（舊版 mod 看不到題目），請切過去作答。',
       permLate: '等超過 10 分鐘，網頁的允許／拒絕已經失效：按「重試」讓它中斷這一輪、重跑這一步（核准提示會重新出現），或到它的 terminal 分頁按。', permLateBtn: '到 terminal 按', permRetry: '重試', permRetrying: '重試中…', permAlways: '永遠允許', permFailed: '沒送出去（{e}）：再按一次，或到它的 terminal 分頁按。', dialogWait: '{cmd} 在它的 terminal 開了一個對話框，網頁回答不了：請切到它的分頁回答。回答之前，頁面送的指令會排隊。', permWait: '這個 session 在等你確認權限：在下面按允許或拒絕，或到它的 terminal 分頁回答。確認之前，頁面送的回覆會排隊。', permAllow: '允許', permDeny: '拒絕', permSent: '已送出，等它繼續…', teamPermH: '成員等你允許（{n}）', teamBlockNote: '「{name}」這輪被 auto mode 擋下，沒有對話框可以按。按「允許重跑」會替你告訴它：你允許，照原樣重跑這一步。', teamBlockAllow: '允許重跑', teamBlockSkip: '不用', teamBlockSent: '已告訴它重跑', teamBlockSkipped: '已略過', teamPermNote: '在這裡按等於你在「{name}」那桌本人按：回答的是它自己的權限對話框。',
@@ -743,6 +799,10 @@
       tutorThinking: 'Thinking…', tutorRow: 'Translating…', tutorMissing: 'Some paragraphs came back empty; paste them again.', tutorTrunc: 'Cut short: paste the rest in a second batch.',
       tutorSep: 'A new translation from here; the tutor does not remember the conversation above.', tutorOff: 'Claude is not reachable here (open this page on claude.ai).', tutorDenied: 'This page is not allowed to use Claude. Reload and try again to be asked once more.',
       tutorRate: 'Claude’s usage or rate limit is reached; try again later.', wordTag: 'Word of the day', wordHead: 'Word of the day', wordEx: 'Example: ', wordMiss: 'Often misused: ', wordPast: 'Earlier words ({n})', wordMaking: 'Picking today’s word…', wordNone: 'Today’s word is not ready; try again next time.', tutorFail: 'Did not finish ({code}); try again.',
+      wsTitle: 'Work secretary', wsHint: 'Where the list stands; with Jira, the tickets newly assigned to you, checked once when this opens (not started ones by default)', wsPh: 'Ask the secretary, e.g. “what is left under PROJ-42”, “what waits on someone” (Enter sends, Shift+Enter for a new line)', wsAsk: 'Ask',
+      wsSummary: '**The list**', wsNone: 'The list is empty: add in the column’s box, or ask a session.', wsCount: '- {s}: {n}', wsWaiting: '- {k} waits on {w}',
+      wsInbox: 'Jira tickets not on the list', wsRefresh: 'Check again', wsFetching: 'Asking Jira…', wsChecked: 'checked {ago}', wsInboxNone: 'Every open Jira ticket of yours is on the list.', wsFetchFailed: 'Jira could not be asked: {e}', wsNoJira: 'This office is not connected to Jira; connected, she also lists the tickets newly assigned to you.', wsImport: 'Import', wsFilter: 'Filter', wsCatNew: 'Not started (000–100)', wsCatBusy: 'In progress (200–350)', wsCatFollow: 'Following (400 on)', wsCatAll: 'All', wsInboxFiltered: 'None in this filter; {n} in the others.',
+      wsRole: 'You are the work secretary of a software engineer: you keep their work list (tickets, or items of their own, each with a status, a parent, links and a note) and know the Jira tickets not on it yet.',
       analyst: 'Usage analyst', analystHint: 'Forecasts your limits from the recent burn rate; the bridge records a reading every minute', analystPh: 'Ask the analyst, e.g. “which session burns most”, “should I hand off now” (Enter sends, Shift+Enter for a new line)', analystAsk: 'Ask',
       cxTitle: 'Ask Codex', cxHint: 'Read-only: it looks, it does not edit; runs in the background and answers here', cxPh: 'Ask Codex, e.g. “where does this repo handle the payment callback” (Enter sends, Shift+Enter for a new line)', cxCwd: 'Folder', cxNew: 'New chat', cxStop: 'Stop', cxPending: 'Queued…', cxRunning: 'Codex is looking… ({s})', cxFailed: 'Failed: {e}', cxCancelled: 'Stopped', cxCancelling: 'Stopping…', cxNewNext: 'The next question starts a new chat', cxFollow: 'Follows up ({cwd})', cxFresh: 'New chat ({cwd})', cxNoBridge: 'The bridge is not running; questions wait until it is back', evGuard: 'Guard', evTitle: 'Guard: recent events', evHint: "Each session's loads, instructions taken, state and project changes; the full log is ~/.claude/office/events.log on this Mac", evFilter: 'Show', evAll: 'All sessions', evEmpty: 'No events yet. The bridge copies the last 100 lines of ~/.claude/office/events.log here.', evLoad: 'Reloaded: project {p}', evNoProject: 'Reloaded: no project', evInstr: 'Took the instruction “{x}”', evState: '{a} → {b}', evProject: 'Project {a} → {b}', evFailed: 'Instruction not delivered: {x}', evNone: '(none)', evWake: '{b} posted a card; woke {a} to read it', evTask: 'Task #{n} “{t}” → {s}', evHire: '{a} hired {b}', evDismiss: 'Dismissed {b}', routedNote: '(The page sent the answer to item {items} straight to "{who}"; no need to relay it. It reaches the member within about half a minute, so a member that says it has nothing before then is not missing it.)', routedText: 'I answered this item for you to carry out, at "{lead}":\nQuestion: {q}\nMy answer: {a}', evForward: 'Forwarded the question {a} left to {b}', evCtxWarn: "{a}'s conversation is at {p}%; told {b} to hand it over", routeMissed: 'The answer to item {items} should go straight to "{who}", but it could not be matched: {why}. Add the item number (e.g. "1. a") and send again; press send once more to give it to this desk only.', routeNoNumber: 'the reply has no item number', noNumber: 'There are {n} items and this reply names none, so the desk cannot tell which one it answers. Add the item numbers (e.g. "1. a 2. b") and send again; press send once more to send it as it is.', routeNoDesk: 'that desk is not online', ovHead: 'Projects', ovWrap: 'Wrap up', ovWrapSure: 'Wrap up?', ovWrapHint: 'Ask the lead to wrap up: take stock of tasks and MRs, hand off what is left, run a retrospective, dismiss the members; click twice to send', wrapText: 'Wrap up this project', ovDone: '{d}/{t} done', ovNoTasks: 'no tasks yet', ovPlanning: 'the lead is planning', ovAsks: 'For you to decide (click to answer)', ovDesk: 'At the computer', ovDeskHint: "From {who}'s to-dos: only you can do it, at the computer", ovAskHint: 'Open {who} to answer', ovStuckOthers: 'Stuck (waiting on others)', ovPlan: 'Plan: {d}/{t} done', ovDev: '⚠ {n} off-plan', ovFmt: '{n} format slips', todoHead: 'To-dos', todoAskHint: 'Something to tell or ask about this one: the reply box starts with its tag, and the page adds the item itself when you send', todoAskPrefix: '{r}: ', todoRef: 'T{n}', todoRefNote: '({r} is the to-do “{t}”)', todoMark: '✓ Done', todoMarkHint: 'Mark this one done: the desk is not woken; it drops the item with "✓ done" the next time you message it', todoUnmark: 'Undo', todoUnmarkHint: 'Unmark it (possible until the desk drops it)', todoAll: 'All {n} now', todoNone: 'Nothing on the list now', devPlan: 'Off the plan', devFmt: 'Format', ovDevHead: 'Off the rules (last 7 days, caught and reminded by Session Office)', devKind: { leadHandsOn: 'lead did it itself', leadSoloReply: 'lead answered at length without dispatching', todoDrift: 'to-do list out of step', localFile: 'sent you to a local file', memberQuiet: 'member went quiet', memberStopped: 'member stopped without reporting', selfVerify: 'builder tried to verify its own work' }, ovClear: 'nothing stuck', ovWaitYou: '{n} waiting on you', ovWait: ' (waiting on {w}, {d})', cxEmpty: 'Nothing asked yet. The bridge answers in the background with `codex exec`, read-only; answers are cleared after three days.',
       anForecast: '**Forecast**', anRank: '**Cost per session** (live ones)', anNoData: 'No usage history yet (the bridge records a reading every minute; give it a few minutes).', anNoDesk: 'No live sessions.',
@@ -750,7 +810,7 @@
       anCols: '| session | cost | context left |\n|---|---:|---:|', anRole: 'You are the Claude usage analyst of a software engineer.',
       copyCode: 'Copy', project: 'Project: ', projectNone: 'none (press ✎ to type a topic; sessions of one topic share a board)', projectByManual: 'set by you', projectByTicket: 'branch ticket', projectByTitle: 'name ticket', projectByRepo: 'repo', projectByParent: 'parent ticket', projectHint: 'Enter saves, Esc cancels; empty goes back to automatic (branch ticket, name ticket or repo)', mates: 'Teammates: ', matesNone: 'no one else', boardSum: 'Board: {p} ({n})', boardEmpty: 'No cards yet. One card per member: you and each session of this project; posting again replaces your own. A session reads the board before its next turn.', boardPh: 'Your card: what every session of this project should know… (Enter sends and replaces your earlier one)', boardPost: 'Post', boardDel: 'Delete', boardArchived: 'Archived ({n}): replaced by a newer card, or that member left', boardTopic: 'topic {t}', rename: 'Rename', renameHint: 'Enter saves, Esc cancels; empty goes back to the first task', bgWait: 'Waiting on background work', bgLine: '⏳ {t}{more} · {d}', bgMore: ' +{n}', replyHint: 'You can also just say: 回顧一下 (retrospective), 幫我 code review, 驗收一下 (verify), 交接 (hand off)', modelPick: 'Model: {m}', modelSwitching: 'Switching to {m}…', effortLabel: 'effort {e}', effortPick: 'Effort: {e}', effortHint: 'Takes effect on the next turn, no restart; this session only, the default for new sessions stays', capPick: 'Member limit: {n}', capHint: 'The lead’s next hire follows the new limit; it starts no turn', lowUse: 'Only {p}% of your 5-hour usage is left. Once it runs out the session cannot write a handoff, so hand off now.', handoff: 'Ask it to hand off', handoffSent: 'Asked it to hand off; it reports back when done', codexReady: 'The handoff is written; Codex can take over', codexGo: 'Open Codex to take over', codexSent: 'Asked the bridge to open Codex in a new tab', copyName: 'Copy message name', copyNameHint: 'Other sessions message this one by this name', dupName: 'same name', dupHint: 'Another colleague has the same name, so messages by name are ambiguous; rename with /office name',
       seatN: '#{n} · ', rosterHead: '{n} session{s}, {live} online', rosterNone: 'No sessions yet',
-      jiraMeta: '{n} · {ago}', jiraStale: 'Not updated for over 10 minutes; check the bridge (/office status).', jiraEmpty: 'No open tickets assigned to you.',
+      workMeta: '{n} open · {ago}', workAddHint: 'Format: a ticket key or short name, a space, the title (e.g. PROJ-7 audit log masking).', workEmpty: 'No cards yet. Type “key title” above, or ask a session to add the ticket.', workCustom: 'own', workKids: '{n} sub-items', workChild: 'sub-item', workJira: 'Jira: {s} ({ago})', workJiraGone: 'Jira cannot read this ticket (deleted, or no access)', workMarkDone: 'Mark done', workReopen: 'Back to 待做', workStatusPick: 'Change status', workToggle: 'Expand / collapse', workJump: 'Go to that card', workNotListed: '{k} is not on the list', workRemove: 'Remove', workRemoveSure: 'Press again to remove', workEditFailed: 'Could not write it; try again in a moment.', byStatus: 'by status', byParent: 'by parent', workAdd: 'Add', workAddPh: 'PROJ-7 title…',
       code: '(code)',
       askOpts: 'It is waiting for your answer: pick an option, or type an answer below (the terminal works too; the first answer counts).', askOld: 'It is asking you something in the terminal (an older mod; the question is not shown here). Switch over to answer.',
       permLate: 'It waited over 10 minutes, so 允許／拒絕 here no longer reach it: press Retry to end this round and run the step again (the prompt comes back here), or answer in its terminal tab.', permLateBtn: 'Answer in the terminal', permRetry: 'Retry', permRetrying: 'Retrying…', permAlways: 'Always allow', permFailed: 'Not sent ({e}): press again, or answer in its terminal tab.', dialogWait: '{cmd} opened a dialog in its terminal that the page cannot answer: switch to its tab. Page instructions queue until it is answered.', permWait: 'This session is waiting for your permission: allow or deny below, or answer in its terminal tab. Replies from the page wait until then.', permAllow: 'Allow', permDeny: 'Deny', permSent: 'Sent; waiting for it to go on…', teamPermH: 'Members waiting for your allow ({n})', teamBlockNote: '"{name}" was blocked by auto mode this round, with no dialog to press. Allow a rerun tells it for you that you allow it: run that step again, as it was.', teamBlockAllow: 'Allow a rerun', teamBlockSkip: 'Skip', teamBlockSent: 'Told it to rerun', teamBlockSkipped: 'Skipped', teamPermNote: 'Pressing here is you pressing at "{name}" in person: it answers that session\'s own permission dialog.',
@@ -809,9 +869,10 @@
     set('#t-title', 'tutor'); set('#t-hint', 'tutorHint'); set('#t-empty', 'tutorEmpty'); set('#t-text', 'tutorPh', 'placeholder');
     set('#t-go', 'tutorGo'); set('#t-ask', 'tutorAsk'); set('#t-stop', 'tutorStop'); set('#t-copy', 'tutorCopyAll');
     set('#u-title', 'analyst'); set('#u-hint', 'analystHint'); set('#u-text', 'analystPh', 'placeholder'); set('#u-go', 'analystAsk'); set('#u-stop', 'tutorStop');
+    set('#k-title', 'wsTitle'); set('#k-hint', 'wsHint'); set('#k-text', 'wsPh', 'placeholder'); set('#k-go', 'wsAsk'); set('#k-stop', 'tutorStop');
     set('#c-title', 'cxTitle'); set('#c-hint', 'cxHint'); set('#c-text', 'cxPh', 'placeholder'); set('#c-go', 'cxTitle'); set('#c-new', 'cxNew'); set('#c-cwd-label', 'cxCwd');
     set('#e-title', 'evTitle'); set('#e-hint', 'evHint'); set('#e-filter-label', 'evFilter');
-    set('#j-title', 'jiraTitle'); set('#j-meta', 'notSynced'); set('#j-groups .none', 'jiraWait', 'innerHTML');
+    set('#w-title', 'workTitle'); set('#w-meta', 'notSynced'); set('#w-groups .none', 'workWait'); set('#w-by-status', 'byStatus'); set('#w-by-parent', 'byParent'); set('#w-add button', 'workAdd'); set('#w-add-text', 'workAddPh', 'placeholder');
   }
   applyStatic();
   document.getElementById('lang-toggle').addEventListener('click', () => { try { localStorage.setItem('lang', LANG === 'zh' ? 'en' : 'zh'); } catch (e) {} location.reload(); });
@@ -1516,11 +1577,12 @@
   const CODEX_SHEET = sheets.push({ im: load('chars/k00.png'), y: 0 }) - 1; // Codex, your secretary
   const TUTOR_SHEET = 1 + 91 + 128; // the blonde teacher in the school pack: your English tutor, never a session
   const ANALYST_SHEET = 1 + 91 + 130; // also from the school pack: the usage analyst beside her, never a session
+  const WORKSEC_SHEET = 1 + 91 + 132; // also from the school pack: the work secretary at the next desk, never a session
   const GUARD_SHEET = 1 + 91 + 134 + 35; // the first soldier: the guard at the entrance who keeps the event log, never a session
   // Enemy sheets 14-29 are orbs whose back view is a plain ball: seated in the lower
   // row (back to us) they would read as an empty seat, so such a draw is drawn again
   const ORB_FIRST = 1 + 91 + 134 + 14, ORB_LAST = ORB_FIRST + 15;
-  const charOf = id => { let k = 1 + (hash(id) >>> 3) % POOL_SIZE; for (let n = 1; (k >= ORB_FIRST && k <= ORB_LAST) || k === TUTOR_SHEET || k === ANALYST_SHEET || k === GUARD_SHEET; n++) k = 1 + (hash(id + '#' + n) >>> 3) % POOL_SIZE; return k; };
+  const charOf = id => { let k = 1 + (hash(id) >>> 3) % POOL_SIZE; for (let n = 1; (k >= ORB_FIRST && k <= ORB_LAST) || k === TUTOR_SHEET || k === ANALYST_SHEET || k === WORKSEC_SHEET || k === GUARD_SHEET; n++) k = 1 + (hash(id + '#' + n) >>> 3) % POOL_SIZE; return k; };
   function drawSprite(sheet, dir, col, x, feetY) {
     const { im, y: y0 } = sheets[sheet];
     if (!im || !im.complete || !im.naturalWidth) { px(x - 10, feetY - 44, 20, 44, 'rgba(0,0,0,.08)'); return; }
@@ -1706,6 +1768,11 @@
       items.push({ y: analystDesk.y, draw: () => drawDesk(analystDesk.x, analystDesk.y, '', analystBusy, false) });
       items.push({ y: analystAt.y + 12, draw: () => drawAnalyst(analystAt) });
     }
+    // the work secretary has the desk after the analyst's
+    worksecDesk = { x: TILE * 10.3, y: TUTOR_DESK_ROW * TILE };
+    worksecAt = { x: worksecDesk.x, y: worksecDesk.y - TILE * 0.85 };
+    items.push({ y: worksecDesk.y, draw: () => drawDesk(worksecDesk.x, worksecDesk.y, '', worksecBusy, false) });
+    items.push({ y: worksecAt.y + 12, draw: () => drawWorkSec(worksecAt) });
     for (const a of actors.values()) items.push({ y: a.y + 12, draw: () => drawActor(a, L) });
     items.sort((p, q) => p.y - q.y).forEach(i => i.draw());
     if (codexOpenUntil > Date.now()) bubbleWanted = { id: 'codex', x: codexAt.x, y: codexAt.y - 76, side: 'side', text: codexCard() };
@@ -1738,13 +1805,13 @@
   let tutorAt = { x: -999, y: -999 }, tutorDesk = { x: -999, y: -999 }, tutorBusy = false;
   // The usage analyst sits next to her; her popup reads meta/usage, the bridge's usage history.
   let analystAt = { x: -999, y: -999 }, analystDesk = { x: -999, y: -999 }, analystBusy = false, usageDoc = null;
+  let worksecAt = { x: -999, y: -999 }, worksecDesk = { x: -999, y: -999 }, worksecBusy = false, workInboxDoc = null;
   // The page-facing part of ~/.claude/office/config.json, published by the bridge
   // (meta/config): Jira site (null hides the column), Codex on/off, the city for
   // the sky, and the folders offered for a new session.
   let officeCfg = null;
   function applyConfig() {
     if (officeCfg?.city) { SKY_AT.lat = officeCfg.city.lat; SKY_AT.lng = officeCfg.city.lng; }
-    document.getElementById('feed').hidden = !!officeCfg && !officeCfg.jiraSite;
     document.getElementById('setup-open').hidden = !officeCfg;
     maybeFirstSetup();
     renderStart();
@@ -1779,6 +1846,7 @@
   }
   const codexHit = ev => npcHit(ev, codexAt), bossHit = ev => npcHit(ev, bossAt), tutorHit = ev => npcHit(ev, tutorAt) || npcHit(ev, { x: tutorDesk.x, y: tutorDesk.y + 20 });
   const analystHit = ev => npcHit(ev, analystAt) || npcHit(ev, { x: analystDesk.x, y: analystDesk.y + 20 });
+  const worksecHit = ev => npcHit(ev, worksecAt) || npcHit(ev, { x: worksecDesk.x, y: worksecDesk.y + 20 });
   const guardHit = ev => npcHit(ev, guardAt);
   // a delivery that failed in the last half hour turns his name tag red
   const guardAlarm = () => (eventsDoc?.items || []).some(e => e.ev === 'delivery-failed' && Date.now() - Date.parse(e.t) < 30 * 60 * 1000);
@@ -1791,6 +1859,11 @@
     px(a.x - 12, a.y + 10, 24, 4, 'rgba(0,0,0,.18)');
     drawSprite(ANALYST_SHEET, 'down', 1, a.x, a.y + 12);
     nameTag(a.x, a.y - 48, tt('analyst'), analystBusy ? css('--wait') : css('--ok'));
+  }
+  function drawWorkSec(a) {
+    px(a.x - 12, a.y + 10, 24, 4, 'rgba(0,0,0,.18)');
+    drawSprite(WORKSEC_SHEET, 'down', 1, a.x, a.y + 12);
+    nameTag(a.x, a.y - 48, tt('wsTitle'), worksecBusy ? css('--wait') : css('--ok'));
   }
   function drawTutor(a) {
     px(a.x - 12, a.y + 10, 24, 4, 'rgba(0,0,0,.18)');
@@ -2001,7 +2074,7 @@
     emptyEl.hidden = L.list.length > 0 && db !== null;
     document.title = (nWaiting.textContent !== '0' ? `(${nWaiting.textContent}) ` : '') + 'Session Office';
     if (modalId) fillModal();
-    renderJira();
+    renderWork();
     renderPhone(L);
   }
   // The phone's page: the same desks as a to-do list. Waiting ones are cards with the
@@ -2037,7 +2110,7 @@
     if (ov) parts.push(ov);
     // the tutor and the analyst have no desk to tap on a phone: two buttons open their panels
     const npcs = document.createElement('div'); npcs.className = 'pnpcs';
-    for (const [show, label, open] of [[officeCfg?.codex !== false, tt('cxTitle'), () => openCodex()], [officeCfg?.tutor !== false, tt('tutor'), () => openTutor()], [officeCfg?.analyst !== false, tt('analyst'), () => openAnalyst()], [true, tt('evGuard'), () => openEvents()], [!!officeCfg, SU.title, () => openSetup(false)]]) {
+    for (const [show, label, open] of [[officeCfg?.codex !== false, tt('cxTitle'), () => openCodex()], [officeCfg?.tutor !== false, tt('tutor'), () => openTutor()], [officeCfg?.analyst !== false, tt('analyst'), () => openAnalyst()], [true, tt('wsTitle'), () => openWorkSec()], [true, tt('evGuard'), () => openEvents()], [!!officeCfg, SU.title, () => openSetup(false)]]) {
       if (!show) continue;
       const btn = document.createElement('button'); btn.type = 'button'; btn.textContent = label; btn.addEventListener('click', open); npcs.append(btn);
     }
@@ -2167,61 +2240,153 @@
   }
   narrow.addEventListener('change', () => { rosterDirty = true; phoneKey = ''; });
   document.getElementById('m-more').addEventListener('click', () => document.querySelector('#modal .panel').classList.toggle('more'));
-  // The right-hand column: the viewer's open Jira tickets, as the bridge last
-  // fetched them (meta/jira). A ticket whose key appears in a session's title
-  // is marked, and that badge opens the session's window.
-  let jira = null;
-  const jGroups = document.getElementById('j-groups'), jMeta = document.getElementById('j-meta'), jWarn = document.getElementById('j-warn');
-  // which status groups are unfolded: In-Progress and TODO by default, then whatever the viewer toggles
-  let jiraOpenState = null;
-  const jiraOpen = name => { if (!jiraOpenState) { try { jiraOpenState = JSON.parse(localStorage.getItem('jiraOpen2') || '{}'); } catch (e) { jiraOpenState = {}; } } return name in jiraOpenState ? !!jiraOpenState[name] : /in-progress/i.test(name); };
-  const jiraSetOpen = (name, open) => { jiraOpen(name); jiraOpenState[name] = open; try { localStorage.setItem('jiraOpen2', JSON.stringify(jiraOpenState)); } catch (e) {} };
-  // group order: In-Progress, Open, TODO, then Ready-to-Test, UAT-Verified, Reopen/Pending, anything else
-  const statusRank = name => { const n = parseInt(name, 10); if (/in-progress/i.test(name)) return 0; if (/^0*0-open/i.test(name) || /^open$/i.test(name)) return 1; if (/todo/i.test(name)) return 2; return isNaN(n) ? 9 : n >= 300 && n < 400 ? 3 : n >= 400 ? 4 : n >= 200 ? 5 : 6; };
-  function renderJira() {
-    if (!jira) return;
-    const issues = Array.isArray(jira.issues) ? jira.issues : [];
-    const age = now() - (jira.fetchedAt || 0);
-    jMeta.textContent = tt('jiraMeta', { n: issues.length, ago: ago(jira.fetchedAt) });
-    jWarn.hidden = age < 10 * 60 * 1000;
-    jWarn.textContent = tt('jiraStale');
+  // The right-hand column: the office's work list (work/list), what the viewer works on and how the items relate,
+  // kept by the sessions (the `work` tool), by the Jira imports they run, and by the viewer here. A card whose key
+  // appears in a session's title is marked, and that badge opens the session's window. The viewer's own changes go
+  // as workEdits documents, which the bridge applies within a few seconds (the card dims until then).
+  let work = null;
+  const wGroups = document.getElementById('w-groups'), wMeta = document.getElementById('w-meta'), wWarn = document.getElementById('w-warn');
+  const WORK_STATUS = ['進行中', '等人', '待做', '完成'];
+  const WORK_DONE_HIDE_MS = 7 * 24 * 3600 * 1000;   // a card done this long ago leaves the column (the file keeps it)
+  const WORK_KEY_RE = /^[A-Za-z][A-Za-z0-9-]{1,30}$/, TICKET_RE = /^[A-Z][A-Z0-9]{1,9}-\d+$/i;
+  let workView = 'status';
+  try { if (localStorage.getItem('workView') === 'parent') workView = 'parent'; } catch (e) {}
+  const workOpenCards = new Set();   // cards unfolded by the viewer (note, Jira state, relations)
+  // which status groups are unfolded: all but 完成 by default, then whatever the viewer toggles
+  let workOpenState = null;
+  const workOpen = name => { if (!workOpenState) { try { workOpenState = JSON.parse(localStorage.getItem('workOpen') || '{}'); } catch (e) { workOpenState = {}; } } return name in workOpenState ? !!workOpenState[name] : name !== '完成'; };
+  const workSetOpen = (name, open) => { workOpen(name); workOpenState[name] = open; try { localStorage.setItem('workOpen', JSON.stringify(workOpenState)); } catch (e) {} };
+  const upper = k => String(k || '').toUpperCase();
+  async function workEdit(data, card) {
+    if (card) card.classList.add('pending');
+    try { await db.collection('workEdits').doc().set({ ...data, state: 'pending', at: now() }); wWarn.hidden = true; }
+    catch (e) { wWarn.textContent = tt('workEditFailed'); wWarn.hidden = false; if (card) card.classList.remove('pending'); console.warn('work edit failed', e); }
+  }
+  function workDetails(name, n) {
+    const sec = document.createElement('details'); sec.open = workOpen(name);
+    const h = document.createElement('summary');
+    h.addEventListener('click', () => workSetOpen(name, !sec.open));  // the viewer's own click, not a re-render
+    h.innerHTML = `<span></span><span class="n"></span>`;
+    h.firstChild.textContent = name; h.lastChild.textContent = n;
+    sec.append(h);
+    return sec;
+  }
+  function relChip(kind, key) { const b = document.createElement('button'); b.type = 'button'; b.className = 'rel'; b.textContent = `${kind} ${key}`; b.title = tt('workJump'); b.addEventListener('click', () => workJump(key)); return b; }
+  function workJump(key) {
+    const el = [...wGroups.querySelectorAll('.ticket')].find(x => upper(x.dataset.key) === upper(key));
+    if (!el) { wWarn.textContent = tt('workNotListed', { k: key }); wWarn.hidden = false; return; }
+    for (const det of [el.closest('details')]) if (det) det.open = true;
+    el.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+  }
+  function workCard(i, byKey, all, kidsOf) {
+    const d = byKey.get(upper(i.key)), kids = kidsOf.get(upper(i.key)) || [];
+    const t = document.createElement('article'); t.className = 'ticket work' + (d ? ' hot' : '') + (workOpenCards.has(i.key) ? ' open' : ''); t.dataset.key = i.key;
+    const site = work?.jiraSite || officeCfg?.jiraSite || '', isTicket = TICKET_RE.test(i.key);
+    const head = document.createElement('div'); head.className = 'head';
+    const k = document.createElement(site && isTicket ? 'a' : 'span'); k.className = 'key'; k.textContent = i.key;
+    if (site && isTicket) { k.href = `${site}/browse/${encodeURIComponent(i.key)}`; k.target = '_blank'; k.rel = 'noopener'; }
+    head.append(k);
+    const ty = document.createElement('span'); ty.className = 'type';
+    if (i.source?.type) { ty.textContent = i.source.type; ty.className += /bug/i.test(i.source.type) ? ' bug' : /incident/i.test(i.source.type) ? ' incident' : ''; head.append(ty); }
+    else if (!isTicket) { ty.textContent = tt('workCustom'); head.append(ty); }
+    const st = document.createElement('select'); st.className = 'w-status'; st.title = tt('workStatusPick');
+    for (const s of ['待做', '進行中', '等人', '完成']) st.append(new Option(s, s, false, s === i.status));
+    st.addEventListener('change', () => workEdit({ action: 'update', key: i.key, status: st.value }, t));
+    const meta = document.createElement('span'); meta.className = 'meta'; meta.textContent = ago(i.updatedAt);
+    head.append(st, meta);
+    const chk = document.createElement('button'); chk.type = 'button'; chk.className = 'chk'; chk.textContent = i.status === '完成' ? '☑' : '☐'; chk.title = i.status === '完成' ? tt('workReopen') : tt('workMarkDone');
+    chk.addEventListener('click', () => workEdit({ action: 'update', key: i.key, status: i.status === '完成' ? '待做' : '完成' }, t));
+    head.append(chk);
+    t.append(head);
+    const sum = document.createElement('button'); sum.type = 'button'; sum.className = 'sum'; sum.textContent = i.title; sum.title = tt('workToggle');
+    sum.addEventListener('click', () => { if (workOpenCards.has(i.key)) workOpenCards.delete(i.key); else workOpenCards.add(i.key); renderWork(); });
+    t.append(sum);
+    const foot = document.createElement('div'); foot.className = 'foot';
+    if (i.status === '等人' && i.waiting) { const w = document.createElement('span'); w.textContent = '⏳ ' + i.waiting; foot.append(w); }
+    if (i.parent && workView !== 'parent') foot.append(relChip('↳', i.parent));
+    for (const l of i.links || []) foot.append(relChip(l.kind, l.key));
+    if (kids.length && workView !== 'parent') { const c = document.createElement('span'); c.textContent = tt('workKids', { n: kids.length }); foot.append(c); }
+    if (kids.length && workView === 'parent') { const c = document.createElement('span'); const by = {}; for (const x of kids) by[x.status] = (by[x.status] || 0) + 1; c.textContent = tt('workKids', { n: kids.length }) + '：' + Object.entries(by).map(([s, n]) => `${s} ${n}`).join('、'); foot.append(c); }
+    if (i.source?.priority && !/medium/i.test(i.source.priority)) { const p = document.createElement('span'); p.textContent = i.source.priority; foot.append(p); }
+    if (d) { const b = document.createElement('button'); b.type = 'button'; b.className = 'dog'; b.textContent = '🐶 ' + (d.title || d.label || d.id); b.addEventListener('click', () => openModal(d.id)); foot.append(b); }
+    foot.hidden = foot.childElementCount === 0;
+    t.append(foot);
+    if (workOpenCards.has(i.key)) {
+      const body = document.createElement('div'); body.className = 'body';
+      if (i.note) { const n = document.createElement('div'); n.className = 'note'; n.textContent = i.note; body.append(n); }
+      if (i.source) { const s = document.createElement('div'); s.className = 'src'; s.textContent = i.source.gone ? tt('workJiraGone') : tt('workJira', { s: i.source.status, ago: ago(i.source.fetchedAt) }); body.append(s); }
+      const rel = [...(i.parent ? [{ kind: '↳', key: i.parent }] : []), ...(i.links || []), ...kids.map(c => ({ kind: tt('workChild'), key: c.key }))];
+      if (rel.length) {
+        const r = document.createElement('div'); r.className = 'rels';
+        for (const x of rel) {
+          const o = all.find(j => upper(j.key) === upper(x.key));
+          const row = document.createElement('button'); row.type = 'button'; row.className = 'relrow';
+          row.textContent = `${x.kind} ${x.key}${o ? ` · ${o.title} [${o.status}]` : ''}`;
+          row.addEventListener('click', () => workJump(x.key)); r.append(row);
+        }
+        body.append(r);
+      }
+      const rm = document.createElement('button'); rm.type = 'button'; rm.className = 'w-rm'; rm.textContent = tt('workRemove');
+      rm.addEventListener('click', () => { if (rm.dataset.sure) workEdit({ action: 'remove', key: i.key }, t); else { rm.dataset.sure = '1'; rm.textContent = tt('workRemoveSure'); } });
+      body.append(rm);
+      t.append(body);
+    }
+    return t;
+  }
+  function renderWork() {
+    if (!work) { const n = document.createElement('div'); n.className = 'none'; n.textContent = tt('workWait'); wGroups.replaceChildren(n); wMeta.textContent = tt('notSynced'); return; }
+    const all = Array.isArray(work.items) ? work.items : [], t0 = now();
+    const items = all.filter(i => i.status !== '完成' || t0 - (i.updatedAt || 0) < WORK_DONE_HIDE_MS).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    wMeta.textContent = tt('workMeta', { n: all.filter(i => i.status !== '完成').length, ago: ago(work.at) });
     const byKey = new Map();
     for (const d of desks.values()) {
       if (liveness(d) !== 'live') continue;
       const text = `${d.title || ''} ${d.label || ''} ${d.task || ''} ${d.branch || ''}`.toUpperCase();
-      for (const i of issues) if (text.includes(i.key.toUpperCase()) && !byKey.has(i.key)) byKey.set(i.key, d);
+      for (const i of all) if (text.includes(upper(i.key)) && !byKey.has(upper(i.key))) byKey.set(upper(i.key), d);
     }
-    const groups = new Map();
-    for (const i of issues) { if (!groups.has(i.status)) groups.set(i.status, []); groups.get(i.status).push(i); }
-    const order = [...groups.keys()].sort((a, b) => statusRank(a) - statusRank(b) || a.localeCompare(b));
+    const kidsOf = new Map();
+    for (const i of items) if (i.parent) { const p = upper(i.parent); if (!kidsOf.has(p)) kidsOf.set(p, []); kidsOf.get(p).push(i); }
+    document.getElementById('w-by-status').classList.toggle('on', workView === 'status');
+    document.getElementById('w-by-parent').classList.toggle('on', workView === 'parent');
     const out = [];
-    for (const name of order) {
-      const sec = document.createElement('details'); sec.open = jiraOpen(name);
-      const h = document.createElement('summary');
-      h.addEventListener('click', () => jiraSetOpen(name, !sec.open));  // the viewer's own click, not a re-render
-      h.innerHTML = `<span></span><span class="n"></span>`;
-      h.firstChild.textContent = name.replace(/^\d+-/, ''); h.lastChild.textContent = groups.get(name).length;
-      sec.append(h);
-      for (const i of groups.get(name)) {
-        const d = byKey.get(i.key);
-        const t = document.createElement('article'); t.className = 'ticket' + (d ? ' hot' : '');
-        t.innerHTML = `<div class="head"><a class="key" target="_blank" rel="noopener"></a><span class="type"></span><span class="meta"></span></div><div class="sum"></div><div class="foot"></div>`;
-        const a = t.querySelector('.key'); a.textContent = i.key; a.href = `${jira.site || officeCfg?.jiraSite || ''}/browse/${encodeURIComponent(i.key)}`;
-        const ty = t.querySelector('.type'); ty.textContent = i.type; ty.className = 'type ' + (/bug/i.test(i.type) ? 'bug' : /incident/i.test(i.type) ? 'incident' : '');
-        t.querySelector('.meta').textContent = ago(i.updated);
-        t.querySelector('.sum').textContent = i.summary; t.querySelector('.sum').title = i.summary;
-        const foot = t.querySelector('.foot');
-        if (i.parent) { const p = document.createElement('span'); p.className = 'parent'; p.textContent = '↳ ' + i.parent; foot.append(p); }
-        if (i.priority && !/medium/i.test(i.priority)) { const p = document.createElement('span'); p.textContent = i.priority; foot.append(p); }
-        if (d) { const b = document.createElement('button'); b.type = 'button'; b.className = 'dog'; b.textContent = '🐶 ' + (d.title || d.label || d.id); b.addEventListener('click', () => openModal(d.id)); foot.append(b); }
-        foot.hidden = foot.childElementCount === 0;
-        t.append(foot); sec.append(t);
+    if (workView === 'status') {
+      const groups = new Map();
+      for (const i of items) { if (!groups.has(i.status)) groups.set(i.status, []); groups.get(i.status).push(i); }
+      for (const name of [...WORK_STATUS, ...[...groups.keys()].filter(k => !WORK_STATUS.includes(k))]) {
+        if (!groups.has(name)) continue;
+        const sec = workDetails(name, groups.get(name).length);
+        for (const i of groups.get(name)) sec.append(workCard(i, byKey, all, kidsOf));
+        out.push(sec);
       }
+    } else {
+      // a card whose parent is not in the column stands on its own; its children sit under it, whatever their status
+      const roots = items.filter(i => !i.parent || !items.some(j => upper(j.key) === upper(i.parent)));
+      const tree = (i, depth) => {
+        const card = workCard(i, byKey, all, kidsOf);
+        if (depth) card.classList.add('kid');
+        const kids = depth < 4 ? (kidsOf.get(upper(i.key)) || []) : [];
+        if (!kids.length) return [card];
+        const box = document.createElement('div'); box.className = 'kids';
+        for (const k of kids) box.append(...tree(k, depth + 1));
+        return [card, box];
+      };
+      const sec = workDetails(tt('byParent'), roots.length);
+      for (const r of roots) sec.append(...tree(r, 0));
       out.push(sec);
     }
-    if (!out.length) { const n = document.createElement('div'); n.className = 'none'; n.textContent = tt('jiraEmpty'); out.push(n); }
-    jGroups.replaceChildren(...out);
+    if (!items.length) { const n = document.createElement('div'); n.className = 'none'; n.textContent = tt('workEmpty'); out.push(n); }
+    wGroups.replaceChildren(...out);
   }
+  for (const [id, view] of [['w-by-status', 'status'], ['w-by-parent', 'parent']]) document.getElementById(id).addEventListener('click', () => { workView = view; try { localStorage.setItem('workView', view); } catch (e) {} renderWork(); });
+  document.getElementById('w-add').addEventListener('submit', e => {
+    e.preventDefault();
+    const box = document.getElementById('w-add-text'), text = box.value.trim();
+    const m = /^(\S+)(?:\s+(.+))?$/.exec(text);
+    if (!m || !WORK_KEY_RE.test(m[1])) { wWarn.textContent = tt('workAddHint'); wWarn.hidden = false; return; }
+    workEdit({ action: 'add', key: m[1], title: (m[2] || m[1]).slice(0, 120) });
+    box.value = '';
+  });
 
   // ---- modal: the full report and the reply box ------------------------------
   const todoRefs = {};
@@ -3598,6 +3763,101 @@
       finally { analystBusy = false; analystCtl = null; uGo.disabled = false; uStop.hidden = true; }
     })();
   });
+  // ---- The work secretary: the list's state, the Jira tickets not on it yet (an `inbox` edit when her panel
+  // opens, answered by the bridge in work/inbox; nothing on a schedule), an import button each, and questions
+  // answered by Claude from the page, the way the analyst does ----
+  const worksec = document.getElementById('worksec'), kForm = document.getElementById('k-form'), kText = document.getElementById('k-text');
+  const kReport = document.getElementById('k-report'), kInbox = document.getElementById('k-inbox'), kChat = document.getElementById('k-chat'), kState = document.getElementById('k-state');
+  const kGo = document.getElementById('k-go'), kStop = document.getElementById('k-stop');
+  let worksecCtl = null, worksecTurns = [], inboxAskedAt = 0, inboxFilter = 'new';   // Jira status category: new (To Do), indeterminate (In Progress), done, or '' for all
+  const jiraOn = () => !!(work?.jiraSite || officeCfg?.jiraSite);
+  function askInbox() { if (!jiraOn()) return; inboxAskedAt = now(); workEdit({ action: 'inbox' }); renderWorkSec(); }
+  function openWorkSec() { worksec.hidden = false; if (jiraOn() && now() - (workInboxDoc?.at || 0) > 5 * 60_000) askInbox(); renderWorkSec(); setTimeout(() => kText.focus(), 0); }
+  function closeWorkSec() { worksec.hidden = true; }
+  document.getElementById('k-close').addEventListener('click', closeWorkSec);
+  document.getElementById('k-back').addEventListener('click', closeWorkSec);
+  closeOnBackdrop(worksec, closeWorkSec);
+  document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !worksec.hidden) closeWorkSec(); });
+  submitOnEnter(kText, 'k-form');
+  const worksecSay = msg => { kState.hidden = !msg; kState.textContent = msg || ''; };
+  // the query's tickets still not on the list: a card imported since drops out as soon as the list has it
+  // a ticket's stage for the filter: Jira's status category, and within In Progress the status's leading number when
+  // the workflow has one (200-In-Progress, 400-UAT-Verified): from 400 the work is done and only followed (追蹤中)
+  const inboxStage = i => i.category !== 'indeterminate' ? i.category : (parseInt(i.status, 10) >= 400 ? 'follow' : 'indeterminate');
+  function inboxFresh(all) { const listed = new Set((work?.items || []).map(i => upper(i.key))); return (workInboxDoc?.issues || []).filter(i => !listed.has(upper(i.key)) && (all || !inboxFilter || inboxStage(i) === inboxFilter)); }
+  function worksecSummary() {
+    const items = work?.items || [];
+    if (!items.length) return [tt('wsSummary'), '', tt('wsNone')].join('\n');
+    const counts = WORK_STATUS.map(s => tt('wsCount', { s, n: items.filter(i => i.status === s).length }));
+    const waiting = items.filter(i => i.status === '等人').map(i => tt('wsWaiting', { k: i.key, w: i.waiting || '?' }));
+    return [tt('wsSummary'), '', ...counts, ...(waiting.length ? ['', ...waiting] : [])].join('\n');
+  }
+  function renderWorkSec() {
+    if (worksec.hidden) return;
+    renderReport(kReport, worksecSummary());
+    kInbox.replaceChildren();
+    const line = (text, cls) => { const el = document.createElement('div'); el.className = cls || 'sent'; el.textContent = text; kInbox.append(el); };
+    if (!jiraOn()) { line(tt('wsNoJira')); return; }
+    const head = document.createElement('div'); head.className = 'w-ihead';
+    const title = document.createElement('strong'); title.textContent = tt('wsInbox');
+    // the filter, by Jira's status category, each option with its count (the query leaves out Done, so no such option)
+    const all = inboxFresh(true), countOf = v => all.filter(i => !v || inboxStage(i) === v).length;
+    const pickLabel = document.createElement('label'); pickLabel.className = 'w-ipick'; pickLabel.textContent = tt('wsFilter');
+    const pick = document.createElement('select');
+    for (const [v, k] of [['new', 'wsCatNew'], ['indeterminate', 'wsCatBusy'], ['follow', 'wsCatFollow'], ['', 'wsCatAll']]) pick.append(new Option(`${tt(k)} (${countOf(v)})`, v, false, v === inboxFilter));
+    pick.addEventListener('change', () => { inboxFilter = pick.value; renderWorkSec(); });
+    pickLabel.append(pick);
+    const again = document.createElement('button'); again.type = 'button'; again.textContent = tt('wsRefresh'); again.addEventListener('click', askInbox);
+    head.append(title, pickLabel, again); kInbox.append(head);
+    const doc = workInboxDoc, pending = inboxAskedAt > (doc?.at || 0);
+    if (pending) { line(tt('wsFetching')); return; }
+    if (!doc) return;
+    if (doc.error) { line(tt('wsFetchFailed', { e: doc.error })); return; }
+    line(tt('wsChecked', { ago: ago(doc.at) }));
+    const fresh = inboxFresh(), site = work?.jiraSite || officeCfg?.jiraSite || '', hidden = all.length - fresh.length;
+    if (!fresh.length) { line(all.length ? tt('wsInboxFiltered', { n: hidden }) : tt('wsInboxNone')); return; }
+    for (const i of fresh) {
+      const row = document.createElement('div'); row.className = 'w-irow';
+      const k = document.createElement('a'); k.className = 'key'; k.textContent = i.key; k.href = `${site}/browse/${encodeURIComponent(i.key)}`; k.target = '_blank'; k.rel = 'noopener';
+      const st = document.createElement('span'); st.className = 'st'; st.textContent = i.status;
+      const t = document.createElement('span'); t.className = 't'; t.textContent = i.summary + (i.parent ? ' · ↳ ' + i.parent : '');
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = tt('wsImport');
+      b.addEventListener('click', () => { b.disabled = true; workEdit({ action: 'import', keys: [i.key] }); });
+      row.append(k, st, t, b); kInbox.append(row);
+    }
+  }
+  function worksecData() {
+    const items = (work?.items || []).map(i => `- ${i.key} [${i.status}${i.status === '等人' && i.waiting ? '：' + i.waiting : ''}] ${i.title}${i.parent ? ' · parent ' + i.parent : ''}${(i.links || []).length ? ' · ' + i.links.map(l => `${l.kind} ${l.key}`).join(', ') : ''}${i.source?.status ? ' · Jira ' + i.source.status : ''}${i.note ? '\n  ' + String(i.note).replace(/\n/g, '\n  ') : ''}`);
+    const fresh = jiraOn() && workInboxDoc && !workInboxDoc.error ? inboxFresh(true).map(i => `- ${i.key} [${i.status}] (${i.type}) ${i.summary}${i.parent ? ' · parent ' + i.parent : ''}`) : null;
+    return 'Work list (' + items.length + '):\n' + (items.join('\n') || '(empty)') + '\n\nJira tickets of the user not on the list:\n' + (fresh ? (fresh.join('\n') || '(none)') : '(Jira not checked)');
+  }
+  kStop.addEventListener('click', () => worksecCtl?.abort());
+  kForm.addEventListener('submit', ev => {
+    ev.preventDefault();
+    const q = kText.value.trim();
+    if (!q || worksecBusy) return;
+    const rules = tt('wsRole') + ' Answer in Traditional Chinese as used in Taiwan, briefly, in Markdown. Base everything on the data below and say when it does not tell. Statuses: 待做 (to do), 進行中 (in progress), 等人 (waiting on someone), 完成 (done); a parent is the ticket a sub-ticket belongs to. You cannot change the list yourself: when asked to add, import or change a card, say the user does it in the work column (its box, a card\'s status, the import button above) or by telling a session.'
+      + '\n\nNow ' + new Date().toISOString() + '.\n\n' + worksecData();
+    worksecTurns.push({ role: 'user', content: q });
+    const item = document.createElement('div'); item.className = 'tq';
+    const asked = document.createElement('div'); asked.className = 'line'; asked.textContent = tt('tutorYouAsked') + q;
+    const ans = document.createElement('div'); ans.className = 'report';
+    item.append(asked, ans); kChat.append(item); kText.value = '';
+    item.scrollIntoView({ block: 'nearest' });
+    (async () => {
+      const sample = await getSample();
+      if (!sample) { worksecSay(tt('tutorOff')); return; }
+      worksecBusy = true; worksecCtl = new AbortController();
+      kGo.disabled = true; kStop.hidden = false; worksecSay(tt('tutorThinking'));
+      try {
+        const { text } = await sample([{ role: 'user', content: rules }, ...worksecTurns.slice(-12)], {
+          signal: worksecCtl.signal, cache: false, onText: ({ text }) => { worksecSay(''); renderReport(ans, text); },
+        });
+        worksecTurns.push({ role: 'assistant', content: text });
+      } catch (e) { worksecTurns.pop(); if (e?.code !== 'cancelled') worksecSay(tutorError(e)); else worksecSay(''); }
+      finally { worksecBusy = false; worksecCtl = null; kGo.disabled = false; kStop.hidden = true; }
+    })();
+  });
   // ---- Codex Q&A: a question is a codexAsks document; the bridge runs `codex exec` read-only
   // in its folder (`resume <thread>` to follow up) and writes the answer or the error back ----
   const codexq = document.getElementById('codexq'), cForm = document.getElementById('c-form'), cText = document.getElementById('c-text'), cCwd = document.getElementById('c-cwd');
@@ -3958,6 +4218,7 @@
     if (bossHit(ev)) { bossOpenUntil = bossOpenUntil > Date.now() ? 0 : Date.now() + 10_000; codexOpenUntil = 0; return; }
     if (tutorHit(ev)) { openTutor(); return; }
     if (analystHit(ev)) { openAnalyst(); return; }
+    if (worksecHit(ev)) { openWorkSec(); return; }
     if (guardHit(ev)) { openEvents(); return; }
     const a = actorAt(ev) || bubbleAt(ev); if (!a) return;
     openModal(a.slot.d.id);
@@ -4073,7 +4334,8 @@
   let unsubs = [], reconnectTimer = null, langSaved = false;
   function subscribeAll() {
     const d = db, sub = (ref, name, onNext) => unsubs.push(ref.onSnapshot(snap => { if (!snap.metadata || !snap.metadata.fromCache) linkUp(); onNext(snap); }, e => onLinkError(name, e)));
-    sub(d.doc('meta/jira'), 'jira doc', snap => { jira = snap.exists && !DEMO ? snap.data() : null; if (!snap.exists) jMeta.textContent = tt('notSynced'); renderJira(); });
+    sub(d.doc('work/list'), 'work doc', snap => { work = snap.exists && !DEMO ? snap.data() : null; renderWork(); renderWorkSec(); });
+    sub(d.doc('work/inbox'), 'work inbox', snap => { workInboxDoc = snap.exists && !DEMO ? snap.data() : null; renderWorkSec(); });
     sub(d.doc('meta/codex'), 'codex doc', snap => { codex = snap.exists ? snap.data() : null; renderCodex(); });
     sub(d.doc('meta/events'), 'events doc', snap => { eventsDoc = snap.exists ? snap.data() : null; renderEvents(); });
     sub(d.collection('tasks'), 'tasks', snap => { tasksDocs = new Map(snap.docs.filter(x => x.exists).map(x => [x.data().project, x.data()])); rosterDirty = true; });

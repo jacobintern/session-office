@@ -11,7 +11,7 @@ Almost everything it does runs in the mod and never reaches the model.
 
 | part | how it works | token cost |
 |---|---|---|
-| the bridge (desk cards, Jira, Codex, instructions ↔ the artifact database) | every 5 s (`TICK_MS`) the mod calls ArtifactData with `$.tool.call`, without a model turn | **0** — a bridge session that had run 905 syncs had made no model request |
+| the bridge (desk cards, the work list, Codex, instructions ↔ the artifact database; Jira only when a session imports a ticket) | every 5 s (`TICK_MS`) the mod calls ArtifactData with `$.tool.call`, without a model turn | **0** — a bridge session that had run 905 syncs had made no model request |
 | desk cards, heartbeats and inbox in work sessions | the mod reads and writes files under `~/.claude/office/` | **0** — local file I/O |
 | the report-format note (`REPORT_FORMAT` in `mod/hooks/register.tsx`) | added to each prompt you send: ~600 characters, ~130 tokens, which then stay in the conversation | **~US$0.6 a month** |
 

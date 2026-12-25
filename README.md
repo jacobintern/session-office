@@ -70,7 +70,7 @@ See [docs/token-cost.md](docs/token-cost.md).
 | macOS + [iTerm2](https://iterm2.com), or Docker | yes | free | the bridge runs in an iTerm2 tab, kept alive by launchd; with Docker (Linux, Windows, or a Mac) see *Container edition* instead |
 | A claude.ai plan with Claude Code: Pro, Max, Ultra, Team or Enterprise | yes | **paid** — the Free plan has no Claude Code, no artifact database (`db`), and cannot publish from Claude Code | `claude --version` (tested on 2.1.311) |
 | node | mac and linux editions | free | `node -v` (the container edition needs none on the computer) |
-| Jira Cloud API token | no | your own Jira account | for the Jira column |
+| Jira Cloud API token | no | your own Jira account | to link the work list's tickets to Jira and import tickets from it |
 | Codex CLI | no | your own ChatGPT plan with Codex | for the Codex secretary |
 
 Running it costs under US$1 a month on your plan (see *Token cost*); the
@@ -129,8 +129,9 @@ installer also runs on its own, as below.
    > `user` and `sample` capabilities, and publish every file in `page/chars/` alongside it
    > at `chars/<file name>`. Give me the artifact's URL.
 
-3. Run the installer. It asks for the page's URL (or takes `OFFICE_URL`) and
-   whether to connect Jira (the Jira email and token stay on your computer):
+3. Run the installer. It asks for the page's URL (or takes `OFFICE_URL`).
+   Jira is optional and set later with `--jira` (the Jira email and token stay
+   on your computer):
 
    ```sh
    ./install/install.sh          # --no-launchd to skip the LaunchAgent, --jira to set Jira later, --uninstall to remove it
@@ -179,7 +180,7 @@ leaves them running. Design notes and the details:
    | start it again (same folders, same logins) | `install/container/run.sh` |
    | change the logins or Jira, with no restart | `docker exec -it session-office office-setup` (or `… office-setup jira`) |
    | look inside | `docker exec -it session-office tmux attach`: click a window's name, `Ctrl+b d` leaves |
-   | update Claude Code or the image | `install/container/run.sh` again (it rebuilds; `CLAUDE_CODE_VERSION` picks a version) |
+   | update Claude Code or the image | `install/container/run.sh` again (it rebuilds with the latest Claude Code, looked up on npm; `CLAUDE_CODE_VERSION=<number>` picks a version). It replaces the container, so every session in it ends: resume each with `claude --resume <id>` |
 
 4. Your own tools and logins stay on your computer, in
    `~/.config/session-office`, never in this repository (examples in
@@ -255,7 +256,7 @@ The page's Settings (⚙) writes the optional features here for you; you can sti
 |---|---|
 | `officeUrl` | your published page |
 | `bridgeCwd` | the folder the bridge session runs in |
-| `jira` | `null`, or `{ "site", "email", "jql"?, "tokenFile"? }` — the token is read from `tokenFile` (default `~/.jira_api_token`) and passed to curl on stdin, never on argv; without `jira` the column is hidden |
+| `jira` | `null`, or `{ "site", "email", "tokenFile"? }` — with it, ticket keys on the work list link to Jira, and a session's `work import` fetches the named tickets (the token is read from `tokenFile`, default `~/.jira_api_token`, and passed to curl on stdin, never on argv); without it the list works the same, with plain keys. `jql` (default: your open tickets) is what `work inbox` lists, the tickets not on the list yet; nothing is fetched by query on a schedule |
 | `codex` | `false` hides the Codex secretary and its questions |
 | `tutor` | `false` hides the English tutor |
 | `analyst` | `false` hides the usage analyst |
@@ -304,6 +305,16 @@ each resets. The analyst at the desk next to the tutor's goes further: from the
 bridge's usage history (`meta/usage`, a reading a minute, kept 8 days) she
 forecasts when each limit runs out at the recent rate, lists the live sessions
 by cost, and answers questions about it, asking Claude the same way the tutor does.
+
+## Work secretary
+
+The secretary at the desk after the analyst's keeps an eye on the work list.
+Her panel shows where the list stands (cards by status, who each waiting card
+waits on) and, with Jira connected, your open tickets that are not on the list
+yet, checked once when the panel opens (再查一次 asks again; nothing runs on a
+schedule), each with an import button. Ask her about the list (“what is left
+under PROJ-42”, “what waits on someone”) and she answers from the page the way
+the analyst does. Without Jira she shows the list's state and takes questions.
 
 ## Asking Codex
 

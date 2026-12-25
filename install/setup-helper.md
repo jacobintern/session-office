@@ -45,8 +45,9 @@ the `pages` guide first if this server asks for it. Keep its URL.
 3. **Tools** (container only): which of `codex gh glab uv kubectl docker playwright dotnet ssh` to build in.
    Suggest the ones already installed on this computer (`command -v`). Say plainly that `docker` gives the
    sessions as much power over this computer as root.
-4. **Jira**: whether to connect Jira for the page's ticket list. They type the site, email and token into the
-   installer after you; you only note yes or no.
+4. **Jira** (optional; say so, and default to no): the page's work list works without it. Connecting Jira makes
+   ticket keys on the list link to Jira and lets sessions import tickets from it. They type the site, email and
+   token into the installer after you; you only note yes or no.
 
 Codex sign-in is not asked here: with `codex` in the tools (container) or Codex installed (mac, linux), the
 page's Settings has it, and `office-setup codex` signs in later in the container.

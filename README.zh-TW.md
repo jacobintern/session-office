@@ -39,7 +39,7 @@ session ─(office mod)→ ~/.claude/office/desks/<id>.json
 | macOS + [iTerm2](https://iterm2.com)，或 Docker | 是 | 免費 | bridge 跑在 iTerm2 分頁裡，由 launchd 維持運作；用 Docker（Linux、Windows 或 Mac）的話改看〈容器版〉 |
 | 含 Claude Code 的 claude.ai 方案：Pro、Max、Ultra、Team 或 Enterprise | 是 | **付費**。Free 方案沒有 Claude Code、沒有 artifact 資料庫（`db`）、也不能從 Claude Code 發佈 | `claude --version`（2.1.311 測試過） |
 | Pipoya 人物素材包 + node | 是，只需一次 | 免費（素材包不可轉散布） | 見〈人物圖〉 |
-| Jira Cloud API token | 否 | 你自己的 Jira 帳號 | Jira 欄位才需要 |
+| Jira Cloud API token | 否 | 你自己的 Jira 帳號 | 工作清單的票號要連到 Jira、要從 Jira 匯入票才需要 |
 | Codex CLI | 否 | 你自己的 ChatGPT 方案（要含 Codex） | Codex 秘書才需要 |
 
 跑起來每月在你的方案裡花不到 US$1（見〈Token 用量〉）；英文小老師用的是打開頁面那個人自己的額度，不是發佈者的。
@@ -74,7 +74,7 @@ session ─(office mod)→ ~/.claude/office/desks/<id>.json
    ./install/install.sh          # --no-launchd 不裝 LaunchAgent，--jira 之後再設 Jira，--uninstall 移除
    ```
 
-   安裝程式會問頁面網址，以及要不要接 Jira（Jira 的 email 和 token 只存在你的電腦）。選填功能（Codex 秘書、英文小老師、用量分析師、城市、新 session 的資料夾）在頁面上選：第一次打開頁面會跳出「設定」，之後按頁首的 ⚙ 可以再改。
+   安裝程式會問頁面網址。Jira 是選填，之後用 `--jira` 設（Jira 的 email 和 token 只存在你的電腦）。選填功能（Codex 秘書、英文小老師、用量分析師、城市、新 session 的資料夾）在頁面上選：第一次打開頁面會跳出「設定」，之後按頁首的 ⚙ 可以再改。
 
 5. 等 bridge 起來（不用自己開）。一分鐘內 watchdog 會開一個 iTerm2 分頁跑 bridge。第一次會有三個確認，全部按完 bridge 才會開始運作：
    - macOS：允許 watchdog 控制 iTerm2（自動化權限）；
@@ -110,7 +110,7 @@ session ─(office mod)→ ~/.claude/office/desks/<id>.json
    | 再次啟動（沿用資料夾和登入） | `install/container/run.sh` |
    | 改登入或 Jira，不用重開 | `docker exec -it session-office office-setup`（只改 Jira 就加 `jira`） |
    | 進去看 | `docker exec -it session-office tmux attach`：點分頁名稱切換，`Ctrl+b d` 離開 |
-   | 更新 Claude Code 或 image | 再跑一次 `install/container/run.sh`（會重建；用 `CLAUDE_CODE_VERSION` 指定版本） |
+   | 更新 Claude Code 或 image | 再跑一次 `install/container/run.sh`（會用 npm 上最新的 Claude Code 重建；用 `CLAUDE_CODE_VERSION=<版號>` 指定版本）。它會換掉整個 container，裡面的 session 全部結束，之後各自用 `claude --resume <id>` 接回 |
 
 4. 你自己的工具和登入放在你電腦的 `~/.config/session-office`，不會進這個 repo
    （範例在 `install/container/examples`）：
@@ -157,7 +157,7 @@ session ─(office mod)→ ~/.claude/office/desks/<id>.json
 |---|---|
 | `officeUrl` | 你發佈的頁面網址 |
 | `bridgeCwd` | bridge session 執行的資料夾 |
-| `jira` | `null`，或 `{ "site", "email", "jql"?, "tokenFile"? }`。token 從 `tokenFile`（預設 `~/.jira_api_token`）讀取，透過 stdin 交給 curl，不會出現在指令參數裡；沒設 `jira` 時 Jira 欄位會隱藏 |
+| `jira` | `null`，或 `{ "site", "email", "tokenFile"? }`。設了之後，工作清單上的票號會連到 Jira，session 的 `work import` 會抓指定的票（token 從 `tokenFile`，預設 `~/.jira_api_token`，讀取，透過 stdin 交給 curl，不會出現在指令參數裡）；沒設時清單照常用，票號只是文字。`jql`（預設：你未關閉的票）是 `work inbox` 查的範圍，列出還沒在清單上的票；不會排程用查詢整批抓 |
 | `codex` | 設成 `false` 會隱藏 Codex 秘書和問 Codex |
 | `tutor` | 設成 `false` 會隱藏英文小老師 |
 | `analyst` | 設成 `false` 會隱藏用量分析師 |
@@ -180,6 +180,10 @@ session ─(office mod)→ ~/.claude/office/desks/<id>.json
 ## 用量分析師
 
 點你自己會看到 5 小時和一週額度還剩多少、各自什麼時候重置。英文小老師隔壁桌的分析師看得更多：她用橋接視窗記的用量歷史（`meta/usage`，每分鐘一筆、保留 8 天），照最近的消耗速度預估每個額度什麼時候用完、列出在線上的 session 依花費排行，也能回答相關問題（跟小老師一樣從頁面問 Claude）。
+
+## 工作秘書
+
+分析師隔壁那桌是工作秘書，看著工作清單。點她打開面板：清單狀況（各狀態幾張、等人的在等誰）；接了 Jira 的話，還有指派給你、未關、還沒列進清單的票，開面板時查一次（「再查一次」會再查；不排程），每張一個「匯入」鈕。問她清單的事（「PROJ-42 底下還有哪些沒做」「有什麼在等人」），她跟分析師一樣從頁面問 Claude 回答。沒接 Jira 時只有清單狀況和問答。
 
 ## 問 Codex
 
