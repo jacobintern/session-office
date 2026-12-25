@@ -120,6 +120,7 @@
   .field code { font-family: var(--mono); }
   .requests { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; color: var(--muted); }
   .requests .ok { color: var(--ok); } .requests .bad { color: var(--accent); }
+  #s-msg.bad { color: var(--accent); font-weight: 600; }
   .office { position: relative; border: 2px solid var(--line); background: var(--wall); border-radius: 6px; overflow: hidden; }
   canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; cursor: default; }
   canvas.hit { cursor: pointer; }
@@ -517,6 +518,7 @@
           <label class="field">第一個任務（可空）<textarea id="s-task" rows="3" maxlength="20000" placeholder="Enter 送出，Shift+Enter 換行"></textarea></label>
           <label class="field" id="s-cap-wrap" hidden>成員上限<input id="s-cap" type="number" min="1" max="5" value="3"></label>
           <div class="line">橋接視窗會在 iTerm 開一個新分頁，在那個目錄跑 <code>claude</code>，幾秒後新同事就會進辦公室坐下。</div>
+          <div class="line s-msg" id="s-msg" hidden></div>
         </div>
         <div class="reply"><button type="submit" id="s-send">開</button></div>
       </form>
@@ -671,8 +673,8 @@
       replyPh: '回覆或下一步…（Enter 送出，Shift+Enter 換行，截圖可直接貼上）', taskPh: '給它一個任務…（Enter 送出，Shift+Enter 換行，截圖可直接貼上）', send: '送出', sending: '傳送中…',
       ack: '收到，回座位', unreadOlder: '{at}（{ago}）', unreadHead: '較早的回報 {n} 則（上面那則已經整合，要看原文再點開）', reportHead: '過程（最新回報）', unreadHint: '{n} 則回報你還沒看過', later: '稍後處理', laterTag: '稍後', laterHint: '你標了稍後處理：它回座位等你，題目留在專案總覽；它有新回報時會再來排隊', compact: '壓縮對話（/compact）', clear: '清空對話（/clear）', fire: '開除（結束 session）', fireYes: '確定開除', cancel: '取消', pause: '暫停', pausing: '暫停中…', switchGroup: '換模型中', switchTag: '換模型中', modelBusy: '它正在工作，等閒置再換模型', modelConfirm: '換成 {m}？會重啟這個 session 接回對話', confirm: '確定', pauseHint: '停掉它正在跑的這一輪，之後可以直接在這裡給新的指示', pauseQueued: '它還沒開始跑：按了會取消這則指令，或在它一開始就停掉',
       spawnTitle: '新開 session', cwd: '目錄', deskName: '桌牌（可空，空的話用第一句任務）', spawnProject: '專案／話題（可空；同話題的 session 共用公佈欄）', firstTask: '第一個任務（可空）', modeSolo: '單人', modeTeam: '專案（開組長）', teamName: '專案名稱（必填）', teamGoal: '目標與限制（必填）：組長會先跟你討論計畫，你核准後才找人', teamCap: '成員上限（不含組長）', openTeam: '開專案', teamLine: '橋接會開一個 session 當組長，桌牌是「專案名稱 組長」。它先拆工作、寫任務、跟你討論計畫；你核准後，它才在上限內找成員，每人各一個分頁。', enterHint: 'Enter 送出，Shift+Enter 換行',
-      spawnLine: '橋接視窗會在 iTerm 開一個新分頁，在那個目錄跑 <code>claude</code>，幾秒後新同事就會進辦公室坐下。', open: '開',
-      jiraTitle: 'Jira 我的票', notSynced: '還沒同步', jiraWait: '等橋接視窗抓 Jira（每 2 分鐘一次，需要在 <code>~/.claude/office/config.json</code> 設定 <code>jira</code>）。',
+      spawnLine: '橋接視窗會在 iTerm 開一個新分頁，在那個目錄跑 <code>claude</code>，幾秒後新同事就會進辦公室坐下。', open: '開', spawnWait: '已送出，等橋接開（{ago}）…', spawnOpened: '橋接已開新分頁，幾秒後它會進辦公室。', spawnFailed: '開不起來：{e}', spawnNotMounted: '這個資料夾沒有掛進容器：{dir}。容器版只能在掛進來的資料夾開：{mounted}；要加就在電腦上重跑 run.sh，把它列上。', spawnNoBridge: '橋接沒在跑，開不了；它回來後會自動開。',
+      workTitle: '工作清單', notSynced: '還沒同步', workWait: '等橋接同步工作清單：session 用 work 工具加卡，或在上面的輸入框加。',
       sAgo: '{n} 秒前', mAgo: '{n} 分鐘前', hAgo: '{n} 小時前', dAgo: '{n} 天前', sDur: '{n} 秒', mDur: '{n} 分鐘', hDur: '{n} 小時', dDur: '{n} 天', workingFor: '跑了 {d}', idleFor: '閒置 {d}',
       working: '工作中', reporting: '來匯報', idle: '閒置', gone: '離線', waitingYou: '等你處理', blocked: '卡住等你',
       goneEnded: '已正常結束（session 自己報了下線）', goneAll: '橋接也 {ago} 沒更新：多半是 Mac 睡著或橋接器停了，不是這個 session 的問題', goneLost: '沒有報下線就消失了（最後一次回報 {ago}：{act}）：可能是 terminal 視窗被關、session 當掉，或它所在的分頁被殺掉',
@@ -726,8 +728,8 @@
       replyPh: 'Reply or next step… (Enter to send, Shift+Enter for a new line, paste screenshots)', taskPh: 'Give it a task… (Enter to send, Shift+Enter for a new line, paste screenshots)', send: 'Send', sending: 'Sending…',
       ack: 'Got it, back to desk', unreadOlder: '{at} ({ago})', unreadHead: 'Earlier reports: {n} (the one above covers them; open for their own words)', reportHead: 'Progress (latest report)', unreadHint: '{n} reports you have not seen yet', later: 'Later', laterTag: 'later', laterHint: 'You marked it for later: it waits at its seat and its questions stay in the overview; it queues again when it reports something new', compact: 'Compact (/compact)', clear: 'Clear (/clear)', fire: 'Let go (end session)', fireYes: 'Yes, end it', cancel: 'Cancel', pause: 'Pause', pausing: 'Pausing…', switchGroup: 'Switching model', switchTag: 'switching model', modelBusy: 'It is working; switch the model once it is idle', modelConfirm: 'Switch to {m}? The session restarts and resumes this conversation', confirm: 'Confirm', pauseHint: 'Stops the round it is running; you can give it a new instruction here right after', pauseQueued: 'It has not started yet: this cancels the instruction, or ends the round as it starts',
       spawnTitle: 'New session', cwd: 'Folder', deskName: 'Desk name (optional; defaults to the first task)', spawnProject: 'Project / topic (optional; sessions of one topic share a board)', firstTask: 'First task (optional)', modeSolo: 'On its own', modeTeam: 'Project (opens a lead)', teamName: 'Project name (required)', teamGoal: 'Goal and limits (required): the lead plans with you first and hires only after you approve', teamCap: 'Member limit (lead not counted)', openTeam: 'Open project', teamLine: 'The bridge opens a session as the lead, named “project lead”. It breaks the work into tasks and goes over the plan with you; once you approve, it hires members within the limit, each in its own tab.', enterHint: 'Enter to send, Shift+Enter for a new line',
-      spawnLine: 'The bridge opens a new iTerm tab running <code>claude</code> in that folder; the new coworker takes a desk a few seconds later.', open: 'Open',
-      jiraTitle: 'My Jira tickets', notSynced: 'Not synced yet', jiraWait: 'Waiting for the bridge to fetch Jira (every 2 minutes; needs <code>jira</code> in <code>~/.claude/office/config.json</code>).',
+      spawnLine: 'The bridge opens a new iTerm tab running <code>claude</code> in that folder; the new coworker takes a desk a few seconds later.', open: 'Open', spawnWait: 'Sent; waiting for the bridge to open it ({ago})…', spawnOpened: 'The bridge opened a new tab; it joins the office in a few seconds.', spawnFailed: 'Could not open: {e}', spawnNotMounted: 'This folder is not mounted in the container: {dir}. The container edition opens sessions only in the mounted folders: {mounted}; to add one, run run.sh again on the computer with it listed.', spawnNoBridge: 'The bridge is not running, so nothing opens; it opens when the bridge is back.',
+      workTitle: 'Work list', notSynced: 'Not synced yet', workWait: 'Waiting for the bridge to sync the work list: sessions add cards with the work tool, or type one in the box above.',
       sAgo: '{n}s ago', mAgo: '{n} min ago', hAgo: '{n} h ago', dAgo: '{n} d ago', sDur: '{n}s', mDur: '{n} min', hDur: '{n} h', dDur: '{n} d', workingFor: 'running {d}', idleFor: 'idle {d}',
       working: 'Working', reporting: 'Reporting', idle: 'Idle', gone: 'Offline', waitingYou: 'Waiting for you', blocked: 'Blocked on you',
       goneEnded: 'Ended normally (the session reported it was leaving)', goneAll: 'The bridge has not updated for {ago} either: most likely the Mac is asleep or the bridge stopped, not this session', goneLost: 'Vanished without signing off (last report {ago}: {act}): the terminal window was closed, the session crashed, or its tab was killed',
@@ -2573,16 +2575,18 @@
   // the options of the open questions: tap to answer, 全照建議 for every recommended one; the reply box shows the answer
   function paintPicks(decide) {
     const body = document.getElementById('m-decide-body'), recBtn = document.getElementById('m-decide-rec'), leftEl = document.getElementById('m-decide-left');
-    const items = decideItems(decide), usable = !!items.length && !mReply.disabled && canWrite;
+    const all = decideAll(decide), items = all.filter(it => it.opts.length), usable = !!items.length && !mReply.disabled && canWrite;
     const tops = [...body.querySelectorAll('ol > li')].filter(li => !li.parentElement.closest('li'));
-    // only where the rendered list lines up with the questions read from the text, one to one
-    const ok = usable && tops.length === items.length;
+    // only where the rendered list lines up with the questions read from the text, one to one; a question without
+    // options (answered in words, 2026-12-25: a date asked between two option questions froze all of them) still
+    // takes its place in the count, it just gets nothing to tap
+    const ok = usable && tops.length === all.length;
     tops.forEach((li, i) => {
       for (const o of li.querySelectorAll(':scope > ul > li, :scope > ol > li')) {
         const m = /^\s*[(（]([a-z])[)）]/i.exec(o.textContent || '');
-        if (!ok || !m) { o.classList.remove('opt', 'on'); o.removeAttribute('role'); o.removeAttribute('tabindex'); delete o.dataset.n; continue; }
+        if (!ok || !m || !all[i].opts.length) { o.classList.remove('opt', 'on'); o.removeAttribute('role'); o.removeAttribute('tabindex'); delete o.dataset.n; continue; }
         o.classList.add('opt'); o.setAttribute('role', 'button'); o.tabIndex = 0;
-        o.dataset.n = items[i].n; o.dataset.k = m[1].toLowerCase();
+        o.dataset.n = all[i].n; o.dataset.k = m[1].toLowerCase();
       }
     });
     const picks = ok ? picksOf(mReply.value, items) : {};
@@ -2822,8 +2826,9 @@
   // Answering by tapping (2026-12-22: "1. a 2. a 3. a" typed over and over). The reply box stays the one source: a tap
   // writes its "N. x" there in place, the highlight is read back from it, and typed shortcuts are spelled out on send,
   // so what the desk gets is the same "1. a 2. b" as before, routed to members the same way.
-  // decideItems: the questions of a 要你決定 block, in order, each with its option letters and the recommended one
-  function decideItems(decide) {
+  // decideAll: every numbered question of a 要你決定 block, in order, each with its option letters (none for one
+  // answered in words, such as a date) and the recommended one; decideItems keeps the ones with options to tap
+  function decideAll(decide) {
     const items = [];
     let cur = null;
     for (const line of (decide || '').split('\n')) {
@@ -2832,8 +2837,9 @@
       const o = cur && /^\s*[-*+]?\s*[(（]([a-z])[)）]\s*(.+)$/i.exec(line);
       if (o) { const k = o[1].toLowerCase(); cur.opts.push(k); if (cur.rec === null && /[（(]\s*(建議|recommended)\s*[）):：]/i.test(o[2])) cur.rec = k; }
     }
-    return items.filter(it => it.opts.length);
+    return items;
   }
+  function decideItems(decide) { return decideAll(decide).filter(it => it.opts.length); }
   const PICK_RE = /(^|\s)(\d{1,2})\s*[.、)]\s*[(（]?([a-z])[)）]?(?=$|[\s，,。.;；:：、])/gi;
   // what the reply box answers, item number → option letter (a lone question answered with a bare letter too)
   function picksOf(reply, items) {
@@ -3010,13 +3016,18 @@
   for (const r of document.querySelectorAll('input[name="s-mode"]')) r.addEventListener('change', applySpawnMode);
   function openSpawn() {
     // the folders from config.json (newSessionDirs) first, then wherever sessions run now
-    const dirs = new Set(officeCfg?.newSessionDirs || []);
-    for (const d of desks.values()) if (d.cwd) dirs.add(d.cwd);
+    // in the container only the folders run.sh mounted can be picked (2026-12-24: config.json still named a folder
+    // from before the move, the bridge refused it and the page showed nothing where the user was looking)
+    const mountedOk = d => !Array.isArray(officeCfg?.mountedDirs) || !officeCfg.mountedDirs.length || officeCfg.mountedDirs.some(m => d === m || d.startsWith(m + '/'));
+    const dirs = new Set((officeCfg?.newSessionDirs || []).filter(mountedOk));
+    for (const d of (officeCfg?.mountedDirs || [])) dirs.add(d);
+    for (const d of desks.values()) if (d.cwd && mountedOk(d.cwd)) dirs.add(d.cwd);
+    spawnSay('');
     document.getElementById('dirs').replaceChildren(...[...dirs].map(v => { const o = document.createElement('option'); o.value = v; return o; }));
     // the projects the desks are in now, so a new colleague can join one by picking it
     const projects = new Set([...desks.values()].map(d => projectOf(d)?.name).filter(Boolean));
     document.getElementById('projects').replaceChildren(...[...projects].map(v => { const o = document.createElement('option'); o.value = v; return o; }));
-    if (!sCwd.value) sCwd.value = [...dirs][0] || '';
+    if (!sCwd.value || !mountedOk(sCwd.value.trim().replace(/\/+$/, ''))) sCwd.value = [...dirs][0] || '';
     applySpawnMode();
     spawn.hidden = false; setTimeout(() => sCwd.focus(), 0);
   }
@@ -3031,13 +3042,30 @@
     const cwd = sCwd.value.trim(), task = sTask.value.trim(), title = sName.value.trim(), project = sProject.value.trim().slice(0, 60);
     const team = spawnMode() === 'team', cap = Math.min(5, Math.max(1, Number(document.getElementById('s-cap').value) || 3));
     if (!cwd || (team && (!project || !task))) return;
+    const mnt = officeCfg?.mountedDirs, bare = cwd.replace(/\/+$/, '');
+    if (Array.isArray(mnt) && mnt.length && !bare.startsWith('~') && !mnt.some(m => bare === m || bare.startsWith(m + '/'))) { spawnSay(tt('spawnNotMounted', { dir: cwd, mounted: mnt.join('、') }), true); return; }
     sSend.disabled = true;
     try {
-      await db.collection('requests').doc().set(team ? { kind: 'lead', cwd, task, project, cap, status: 'pending', at: now() } : { kind: 'spawn', cwd, task, title, project: '', status: 'pending', at: now() });
-      sTask.value = ''; sName.value = ''; sProject.value = ''; closeSpawn();
-    } catch (e) { console.warn('spawn request failed', e); }
+      const ref = db.collection('requests').doc();
+      await ref.set(team ? { kind: 'lead', cwd, task, project, cap, status: 'pending', at: now() } : { kind: 'spawn', cwd, task, title, project: '', status: 'pending', at: now() });
+      // the window stays open until the bridge says opened or why not (2026-12-24: a refused folder went unseen)
+      spawnReq = { id: ref.id, at: now() }; spawnSay(tt(bridgeLive() ? 'spawnWait' : 'spawnNoBridge', { ago: ago(spawnReq.at) }));
+      sTask.value = ''; sName.value = ''; sProject.value = '';
+    } catch (e) { console.warn('spawn request failed', e); spawnSay(tt('spawnFailed', { e: e?.message || e }), true); }
     finally { sSend.disabled = false; }
   });
+  let spawnReq = null;
+  const bridgeLive = () => !!bridgeSeenAt && now() - bridgeSeenAt < 30 * 1000;
+  function spawnSay(msg, bad = false) { const el = document.getElementById('s-msg'); el.hidden = !msg; el.textContent = msg || ''; el.classList.toggle('bad', !!bad); }
+  // the bridge's answer to the request this window sent: opened closes it, a failure stays in it with the reason
+  function spawnFollow(list) {
+    if (!spawnReq) return;
+    const r = list.find(x => x.id === spawnReq.id);
+    if (!r || r.status === 'pending') { if (!spawn.hidden) spawnSay(tt(bridgeLive() ? 'spawnWait' : 'spawnNoBridge', { ago: ago(spawnReq.at) })); return; }
+    spawnReq = null;
+    if (r.status === 'started') { spawnSay(tt('spawnOpened')); setTimeout(() => { if (!spawn.hidden) closeSpawn(); }, 1500); }
+    else spawnSay(tt('spawnFailed', { e: r.error || r.status }), true);
+  }
   // ---- the English tutor: paragraph-by-paragraph translation, and questions about it ----
   // Asked of Claude straight from this page (the sample capability, on the viewer's
   // own usage), so it needs neither the bridge nor a session.
@@ -3895,6 +3923,7 @@
   setInterval(() => renderRequests(requestsList), 5000);   // keeps "（N 秒前）" moving
   function renderRequests(list) {
     requestsList = list;
+    spawnFollow(list);
     // a started one has done its job once the tab is open; a minute is enough to see where it went
     const recent = list.filter(r => now() - (r.at || 0) < 30 * 60 * 1000 && !(r.status === 'started' && now() - (r.startedAt || r.at || 0) > 60 * 1000));
     requestsEl.replaceChildren(...recent.map(r => {

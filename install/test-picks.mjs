@@ -8,9 +8,9 @@ import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const page = readFileSync(join(root, 'page', 'session-office.html'), 'utf8')
-const a = page.indexOf('  function decideItems('), b = page.indexOf('  // A decision a member will carry out ends', a)
+const a = page.indexOf('  function decideAll('), b = page.indexOf('  // A decision a member will carry out ends', a)
 if (a < 0 || b < 0) throw new Error('helpers not found')
-const { decideItems, picksOf, expandPicks, setPick } = new Function(`${page.slice(a, b)}\nreturn { decideItems, picksOf, expandPicks, setPick }`)()
+const { decideAll, decideItems, picksOf, expandPicks, setPick } = new Function(`${page.slice(a, b)}\nreturn { decideAll, decideItems, picksOf, expandPicks, setPick }`)()
 
 let fail = 0
 const ok = (name, got, want) => { const g = JSON.stringify(got), w = JSON.stringify(want); const pass = g === w; console.log((pass ? 'PASS ' : 'FAIL ') + name + (pass ? '' : ` :: got ${g}, want ${w}`)); if (!pass) fail++ }
@@ -29,6 +29,8 @@ const items = decideItems(decide)
 ok('題目與選項、建議都讀得到', items, [{ n: '1', opts: ['a', 'b'], rec: 'a' }, { n: '2', opts: ['a', 'b', 'c'], rec: 'a' }, { n: '3', opts: ['a', 'b'], rec: null }])
 ok('建議後面接理由（「（建議：…）」）也算建議', decideItems('1. 衣櫃？\n   - (a) 系統衣櫃（建議：坪數小）\n   - (b) 衣架').map(x => x.rec), ['a'])
 ok('沒有選項的題目不算', decideItems('1. 你那邊幾點？\n2. 要不要合併？\n   - (a) 合併\n   - (b) 不合').map(x => x.n), ['2'])
+ok('decideAll 留著沒選項的題目，位置跟畫面的清單對得上（12-25：夾在中間的日期題讓整區點不了）', decideAll('1. 先開哪張？\n   - (a) PROJ-4459（建議）\n   - (b) PROJ-4462\n2. ETA 填哪天？（直接回日期）\n3. 怎麼送出？\n   - (a) 全做（建議） → PROJ-45 前端\n   - (b) 不送 → PROJ-45 前端').map(x => [x.n, x.opts.length]), [['1', 2], ['2', 0], ['3', 2]])
+ok('同一段 decideItems 只留能點的兩題', decideItems('1. 先開哪張？\n   - (a) PROJ-4459（建議）\n   - (b) PROJ-4462\n2. ETA 填哪天？（直接回日期）\n3. 怎麼送出？\n   - (a) 全做（建議） → PROJ-45 前端\n   - (b) 不送 → PROJ-45 前端').map(x => x.n), ['1', '3'])
 
 ok('照建議：有建議的題目選上，沒建議的留空', expandPicks('照建議', items), '1. a\n2. a')
 ok('照建議後面的補充照原樣接上', expandPicks('照建議 第 3 題明天再說', items), '1. a\n2. a 第 3 題明天再說')
