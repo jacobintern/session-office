@@ -172,6 +172,20 @@ let failureShown = false
 const deskDir = () => `${officeDir}/desks`
 const inboxDir = () => `${officeDir}/inbox`
 const deskPath = (id: string) => `${deskDir()}/${id}.json`
+// where a copy of the mod that finds itself replaced leaves its last state for the newer copy (not under desks/, whose
+// every .json the bridge reads as a desk)
+const lastPath = (id: string) => `${officeDir}/last/${id}.json`
+/** Of the states a replaced copy left behind (its desk file, its last file), the one a fresh copy of the same process
+ *  takes over: a final state (reporting, idle) newer than what it loaded. Pure, for install/test-late-state.mjs. */
+function newerFinalState(mine: { pid: number | null; stateAt?: number }, candidates: Array<Partial<Desk> | null>): Partial<Desk> | null {
+  let best: Partial<Desk> | null = null
+  for (const c of candidates) {
+    if (!c || c.pid !== mine.pid || (c.state !== 'reporting' && c.state !== 'idle')) continue
+    if (typeof c.stateAt !== 'number' || c.stateAt <= (mine.stateAt ?? 0)) continue
+    if (!best || c.stateAt > (best.stateAt ?? 0)) best = c
+  }
+  return best
+}
 // The team roster: who leads or serves which project, kept apart from the desk file, which the bridge removes when
 // the process is gone (a reboot). A session resumed later takes its place back from here; a dismissed one leaves.
 type Roster = { role: 'lead' | 'member'; lead: string | null; cap: number | null; project: string | null; dismissedAt?: number; takenBy?: string }
@@ -389,7 +403,13 @@ async function saveDesk($: EngineInterface) {
   if (!me) return
   try {
     const owner = await $.store.get(instanceKey(me.id))
-    if (owner !== undefined && owner !== INSTANCE) { me = null; return }   // replaced: the newer copy keeps the desk
+    if (owner !== undefined && owner !== INSTANCE) {
+      // replaced: the newer copy keeps the desk. It loaded the desk before this state, which a turn that ended as the
+      // mod reloaded reached in between (2026-12-24: three desks stayed 工作中 over 等你回覆), so the state goes to it
+      // by a side file, which it reads a moment after it takes the desk
+      try { await $.process.run(['mkdir', '-p', dirname(lastPath(me.id))], { timeoutMs: 5000 }); await $.fs.write(lastPath(me.id), JSON.stringify(me)) } catch { /* then the desk file is what it has */ }
+      me = null; return
+    }
   } catch { me = null; return }    // a copy whose engine handle is gone writes nothing more
   // its conversation was moved to the background and goes on at another desk: this process leaves the office quietly
   if (await $.fs.exists(continuedPath(me.id))) { logEvent($, 'continuedElsewhere', {}); me = null; return }
@@ -987,6 +1007,39 @@ const turnNow = () => ({ from: turnFrom, toldLead, sentFor: [...sentFor] })
 const NOTIFICATION_RE = /^\s*(?:Another Claude session sent a message:\s*)?(?:<task-notification>|<agent-message\b[^>]*>\s*\[Subagent hand-back\])/
 const sentFor = new Set<string>()          // teammates this session messaged for the person: their replies are reported (kept until /clear)
 let pausing = false
+
+// A desk that says 工作中 while this copy of the mod sees nothing running: a reload that took the desk over as a turn
+// ended (before last/<id>.json), or any cause not known yet (2026-12-24: PROJ-9 stayed 工作中 from 08:50 to 10:56,
+// through two more reloads, until a new instruction opened a turn). After STUCK_MS with no step the desk goes idle,
+// which /office pause also does for a desk with no turn. Nothing of a long single tool that started before the
+// reload (a 10-minute Bash, a foreground subagent) reaches this copy, so the wait is long, and a step that does come
+// later puts the desk back to 工作中 (turn.step). What makes the session wait on others is left alone: a permission
+// or question, background work, a held report, an instruction on its way, a model switch.
+const STUCK_MS = 10 * 60_000
+type StuckView = {
+  state: string; runningTurn: boolean; pendingInstruction: boolean; blocked: string | null
+  bg: number; held: boolean; switching: boolean; delivery: string | null
+  quietSince: number   // the latest of: this copy's load, its last step, the state's start
+}
+/** Whether the desk is stuck 工作中 with nothing running, by STUCK_MS of quiet. Pure, for install/test-stuck-working.mjs. */
+function stuckWorking(v: StuckView, now: number): boolean {
+  if (v.state !== 'working') return false
+  if (v.runningTurn || v.pendingInstruction || v.blocked || v.bg > 0 || v.held || v.switching) return false
+  if (v.delivery === 'sent' || v.delivery === 'retried') return false
+  return now - v.quietSince >= STUCK_MS
+}
+async function healStuck($: EngineInterface) {
+  if (!me) return
+  const now = Date.now()
+  const v: StuckView = {
+    state: me.state, runningTurn: runningTurn !== null, pendingInstruction: pendingInstruction !== null, blocked: me.blocked,
+    bg: me.bg?.n ?? 0, held: !!me.held, switching: !!me.switching, delivery: me.delivery?.state ?? null,
+    quietSince: Math.max(loadedAt, lastStepAt, me.stateAt ?? 0),
+  }
+  if (!stuckWorking(v, now)) return
+  logEvent($, 'stateHeal', { activity: me.activity ?? null, quietMs: now - v.quietSince, stateAt: me.stateAt ?? null })
+  patch($, { state: 'idle', activity: '狀態已校正：沒有在跑的工作', delivery: null })
+}
 
 // A pause while no round runs: the instruction the page sent may still be on its way
 // (then this pause took its slot in the inbox and it never arrives: cancelled), or already
@@ -3410,6 +3463,9 @@ export const register: Register = on => {
           }
           // a level picked on the page lasts as long as the process; a model switch starts a new one at its default
           if (prev.pid === me.pid && prev.effortPinned) me.effortPinned = prev.effortPinned
+          // the page's effort line, which a reload otherwise leaves empty until the next request: kept within the process,
+          // and across a resume only when it was the session's default, not a level picked for the old process
+          if (prev.effort && (prev.pid === me.pid || !prev.effortPinned)) me.effort = prev.effort
           if (prev.state === me.state) me.stateAt = typeof prev.stateAt === 'number' ? prev.stateAt : (prev.reportedAt ?? me.stateAt)
           // this process is the end of a model switch from the page: the old tab goes
           if (prev.switching) {
@@ -3421,6 +3477,21 @@ export const register: Register = on => {
       } catch { /* no desk yet */ }
       loadStep = 'roster'
       await $.store.set(instanceKey(me.id), INSTANCE).catch(() => {})
+      // the copy this one replaces may have ended its turn as this one loaded: its last state (等你回覆) was read too
+      // early above, or never written (its saveDesk found itself replaced and left it in last/<id>.json). A moment
+      // later, the newer of that and the desk file is taken over, so the page does not show 工作中 for an answer
+      let lateState: string | null = null
+      await $.clock.sleep(400).catch(() => {})
+      try {
+        const cands: Array<Partial<Desk> | null> = []
+        for (const path of [deskPath(me.id), lastPath(me.id)]) { try { cands.push(JSON.parse(await $.fs.read(path))) } catch { cands.push(null) } }
+        const late = newerFinalState(me, cands)
+        if (late) {
+          Object.assign(me, { state: late.state, stateAt: late.stateAt, activity: late.activity ?? me.activity, report: late.report ?? me.report, reportedAt: late.reportedAt ?? me.reportedAt, blocked: late.blocked ?? null, ask: late.ask ?? null, asked: late.asked ?? me.asked, bg: late.bg ?? null, held: late.held ?? null })
+          lateState = String(late.state)
+        }
+        await $.process.run(['rm', '-f', lastPath(me.id)], { timeoutMs: 5000 }).catch(() => {})
+      } catch { /* nothing left behind */ }
       // a session resumed after its desk was cleared (a reboot) has no role in its environment: the roster has it
       const roster = (await readRoster($, me.id)) ?? (launch.forkOf ? await readRoster($, launch.forkOf) : null)
       if (launch.forkOf) await carryOn($, launch.forkOf)
@@ -3562,6 +3633,7 @@ export const register: Register = on => {
       await checkPermission($)
       await takeInstruction($)
       await checkDelivery($)
+      await healStuck($)
     })
     return started
   })
