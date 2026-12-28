@@ -272,6 +272,8 @@
   .project .mate .dot { width: 7px; height: 7px; }
   .line { font-size: .9rem; overflow-wrap: anywhere; color: var(--muted); }
   .body { padding: 14px 18px; display: grid; gap: 10px; overflow-y: auto; min-height: 0; }
+  /* these two windows wrap .body in a form: the form must shrink like the panel does, or .body never scrolls and the buttons under it sit past the screen */
+  #s-form, #su-form { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
   .report { font-size: .95rem; line-height: 1.65; background: var(--bubble); color: var(--bubble-fg); border-radius: 6px; padding: 14px 18px; overflow-wrap: anywhere; }
   .report.plain { white-space: pre-wrap; }
   .report > :first-child { margin-top: 0; } .report > :last-child { margin-bottom: 0; }
@@ -559,6 +561,7 @@
         </div>
         <div class="reply"><button type="submit" id="s-send">開</button></div>
       </form>
+      <button type="button" class="panel-back" id="s-back">‹ 回清單</button>
     </div>
   </div>
 
@@ -651,6 +654,7 @@
         </div>
         <div class="reply"><button type="submit" id="su-save"></button></div>
       </form>
+      <button type="button" class="panel-back" id="su-back">‹ 回清單</button>
     </div>
   </div>
   </main>
@@ -863,7 +867,7 @@
     canvas.setAttribute('aria-label', tt('canvasAria')); set('#hbubble .more', 'more'); set('#empty', 'connecting');
     document.querySelectorAll('.close').forEach(b => b.setAttribute('aria-label', tt('close')));
     set('#m-decide .dh', 'decide'); set('#m-todo .dh', 'todoHead'); set('#m-reply', 'replyPh', 'placeholder'); set('#m-send', 'send');
-    set('#m-ack', 'ack'); set('#m-back', 'backToList'); set('#t-back', 'backToList'); set('#u-back', 'backToList'); set('#c-back', 'backToList'); set('#m-compact', 'compact'); set('#m-reply-hint', 'replyHint'); set('#m-clear', 'clear'); set('#m-fire', 'fire'); set('#m-fire-yes', 'fireYes'); set('#m-fire-no', 'cancel'); set('#m-pause', 'pause'); set('#m-board-text', 'boardPh', 'placeholder'); set('#m-board-post', 'boardPost'); set('#m-model-yes', 'confirm'); set('#m-model-no', 'cancel');
+    set('#m-ack', 'ack'); set('#m-back', 'backToList'); set('#t-back', 'backToList'); set('#u-back', 'backToList'); set('#c-back', 'backToList'); set('#s-back', 'backToList'); set('#su-back', 'backToList'); set('#m-compact', 'compact'); set('#m-reply-hint', 'replyHint'); set('#m-clear', 'clear'); set('#m-fire', 'fire'); set('#m-fire-yes', 'fireYes'); set('#m-fire-no', 'cancel'); set('#m-pause', 'pause'); set('#m-board-text', 'boardPh', 'placeholder'); set('#m-board-post', 'boardPost'); set('#m-model-yes', 'confirm'); set('#m-model-no', 'cancel');
     set('#s-title', 'spawnTitle'); label('#s-cwd', 'cwd'); label('#s-name', 'deskName'); label('#s-project', 'spawnProject'); label('#s-task', 'firstTask'); set('#s-task', 'enterHint', 'placeholder');
     set('#s-form .line', 'spawnLine', 'innerHTML'); set('#s-send', 'open'); set('#s-mode-solo', 'modeSolo'); set('#s-mode-team', 'modeTeam'); label('#s-cap', 'teamCap');
     set('#t-title', 'tutor'); set('#t-hint', 'tutorHint'); set('#t-empty', 'tutorEmpty'); set('#t-text', 'tutorPh', 'placeholder');
@@ -2110,7 +2114,7 @@
     if (ov) parts.push(ov);
     // the tutor and the analyst have no desk to tap on a phone: two buttons open their panels
     const npcs = document.createElement('div'); npcs.className = 'pnpcs';
-    for (const [show, label, open] of [[officeCfg?.codex !== false, tt('cxTitle'), () => openCodex()], [officeCfg?.tutor !== false, tt('tutor'), () => openTutor()], [officeCfg?.analyst !== false, tt('analyst'), () => openAnalyst()], [true, tt('wsTitle'), () => openWorkSec()], [true, tt('evGuard'), () => openEvents()], [!!officeCfg, SU.title, () => openSetup(false)]]) {
+    for (const [show, label, open] of [[officeCfg?.codex !== false, tt('cxTitle'), () => openCodex()], [officeCfg?.tutor !== false, tt('tutor'), () => openTutor()], [officeCfg?.analyst !== false, tt('analyst'), () => openAnalyst()], [true, tt('wsTitle'), () => openWorkSec()], [true, tt('evGuard'), () => openEvents()]]) {
       if (!show) continue;
       const btn = document.createElement('button'); btn.type = 'button'; btn.textContent = label; btn.addEventListener('click', open); npcs.append(btn);
     }
@@ -2254,7 +2258,7 @@
   const workOpenCards = new Set();   // cards unfolded by the viewer (note, Jira state, relations)
   // which status groups are unfolded: all but 完成 by default, then whatever the viewer toggles
   let workOpenState = null;
-  const workOpen = name => { if (!workOpenState) { try { workOpenState = JSON.parse(localStorage.getItem('workOpen') || '{}'); } catch (e) { workOpenState = {}; } } return name in workOpenState ? !!workOpenState[name] : name !== '完成'; };
+  const workOpen = name => { if (!workOpenState) { try { workOpenState = JSON.parse(localStorage.getItem('workOpen') || '{}'); } catch (e) { workOpenState = {}; } } return name in workOpenState ? !!workOpenState[name] : false; };  // every group starts folded; the title shows the count
   const workSetOpen = (name, open) => { workOpen(name); workOpenState[name] = open; try { localStorage.setItem('workOpen', JSON.stringify(workOpenState)); } catch (e) {} };
   const upper = k => String(k || '').toUpperCase();
   async function workEdit(data, card) {
@@ -3199,6 +3203,7 @@
   function closeSpawn() { spawn.hidden = true; }
   document.getElementById('spawn-open').addEventListener('click', openSpawn);
   document.getElementById('s-close').addEventListener('click', closeSpawn);
+  document.getElementById('s-back').addEventListener('click', closeSpawn);
   closeOnBackdrop(spawn, closeSpawn);
   document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !spawn.hidden) closeSpawn(); });
   sForm.addEventListener('submit', async ev => {
@@ -3960,14 +3965,14 @@
   function openEvents() { eventsq.hidden = false; renderEvents(); }
 
   // ---- setup: which optional features to use. Until a setup is applied the bridge publishes setupAt null in
-  // meta/config, and the page opens this on its own; 設定 in the list opens it later. The page writes meta/setup and
+  // meta/config, and the page opens this on its own; ⚙ in the header opens it later. The page writes meta/setup and
   // the bridge copies it into config.json within a minute (never the page URL or the Jira email and token).
   const SU = {
-    zh: { title: '設定', introFirst: '歡迎！先選要用哪些選填功能，之後隨時可以從清單裡的「設定」改。', intro: '改完按儲存，橋接一分鐘內套用。', feat: '選填功能',
+    zh: { title: '設定', introFirst: '歡迎！先選要用哪些選填功能，之後隨時可以按上方的 ⚙ 改。', intro: '改完按儲存，橋接一分鐘內套用。', feat: '選填功能',
       codex: 'Codex 秘書', codexH: '在頁面上問 Codex（唯讀）；電腦要裝 Codex CLI，用你自己的 ChatGPT 方案', tutor: '英文小老師', tutorH: '幫你改英文句子', analyst: '用量分析師', analystH: '看 Claude 用量的走勢',
       lang: 'Session 回覆的預設語言（還沒按過右上角中 / EN 時用；按過就跟切換走）', city: '城市（窗外的日出日落）', cityNow: '目前：{lat}, {lng}', dirs: '從頁面開新 session 時可選的資料夾（一行一個）',
       jira: 'Jira 的 API token 不經過頁面：在 Atlassian 網頁建好後，在電腦上跑 <code>install/install.sh --jira</code> 存起來，只會存在你的電腦。', jiraBox: '容器版只能選 <code>run.sh</code> 掛進來的資料夾，要加資料夾就在電腦上重跑 <code>run.sh</code>、把資料夾都列上。Jira 的 API token 不經過頁面：在 Atlassian 網頁建好後，在電腦上跑 <code>docker exec -it session-office office-setup jira</code> 存起來，只會存在你的電腦。', save: '儲存', saved: '已送出，橋接一分鐘內套用。', failed: '沒存成功：{e}', noDirs: '至少填一個資料夾', toolsH: '工具檢查：', checkupBtn: '健檢', checkupSent: '已請橋接開一張「健檢」桌，它查完會回報。', checkupNoDir: '先在上面填一個資料夾，健檢桌要在那裡開。', jsite: 'Jira 網址（選填，空白＝不接 Jira）', jemail: 'Jira 帳號 email', jemailSet: '已設定（要換才填）', badJira: 'Jira 網址要是 https:// 開頭，email 要填', cxLoginBtn: '登入 Codex', cxStarting: 'Codex 登入啟動中…', cxWaiting: '用手機或電腦打開 {url}，登入 ChatGPT 後輸入代碼 {code}（{until} 前有效）。完成後這裡會顯示已登入。', cxOk: '✓ Codex 已登入', cxFailed: 'Codex 登入沒有完成：{e}。可以再按一次。', toolCodex: 'Codex', toolJira: 'Jira', tool_ok: '✓ 可以用', tool_off: '關著', tool_missing: '✗ 沒有安裝（容器版在電腦上的 tools 檔加 codex，再跑 run.sh）', tool_notLoggedIn: '✗ 還沒登入（在電腦上跑 {login}，手機也能完成）', tool_notSet: '還沒設定（在電腦上跑 {jira}）', tool_noToken: '✗ 找不到 API token 檔（在電腦上跑 {jira}）', tool_notLoggedInBtn: '✗ 還沒登入，按右邊的按鈕，手機上就能完成', notMounted: '這些資料夾沒有掛進容器：{dirs}。容器版只能用掛進來的：{mounted}；要加就在電腦上重跑 run.sh，把它列上。', mountedNow: '掛進容器的資料夾：{mounted}', rejected: '上次存的這些資料夾沒有掛進容器，沒有套用：{dirs}' },
-    en: { title: 'Settings', introFirst: 'Welcome! Pick the optional features you want; you can change them any time from Settings in the list.', intro: 'Save, and the bridge applies it within a minute.', feat: 'Optional features',
+    en: { title: 'Settings', introFirst: 'Welcome! Pick the optional features you want; you can change them any time with ⚙ at the top.', intro: 'Save, and the bridge applies it within a minute.', feat: 'Optional features',
       codex: 'Codex secretary', codexH: 'ask Codex from the page (read-only); needs the Codex CLI and your own ChatGPT plan', tutor: 'English tutor', tutorH: 'corrects your English sentences', analyst: 'Usage analyst', analystH: 'trends in your Claude usage',
       lang: 'Default reply language for sessions (used until someone presses the 中 / EN switch, which decides from then on)', city: 'City (sunrise and sunset outside the window)', cityNow: 'Current: {lat}, {lng}', dirs: 'Folders offered for a new session from the page (one per line)',
       jira: 'The Jira API token never goes through the page: make it on Atlassian’s site, then save it on the computer with <code>install/install.sh --jira</code>; it stays there.', jiraBox: 'In the container only folders <code>run.sh</code> mounted can be picked: to add one, run <code>run.sh</code> again on the computer with all your folders. The Jira API token never goes through the page: make it on Atlassian’s site, then save it on the computer with <code>docker exec -it session-office office-setup jira</code>; it stays there.', save: 'Save', saved: 'Sent; the bridge applies it within a minute.', failed: 'Not saved: {e}', noDirs: 'Give at least one folder', toolsH: 'Tool check: ', checkupBtn: 'Checkup', checkupSent: 'Asked the bridge for a checkup desk; it reports when done.', checkupNoDir: 'Give a folder above first: the checkup desk opens there.', jsite: 'Jira site (optional; empty = no Jira)', jemail: 'Jira account email', jemailSet: 'set (fill in only to change it)', badJira: 'The Jira site starts with https://, and the email is needed', cxLoginBtn: 'Log in to Codex', cxStarting: 'Starting the Codex login…', cxWaiting: 'Open {url} on a phone or computer, sign in to ChatGPT, then enter the code {code} (valid until {until}). This says logged in when it is done.', cxOk: '✓ Codex logged in', cxFailed: 'The Codex login did not finish: {e}. You can press it again.', toolCodex: 'Codex', toolJira: 'Jira', tool_ok: '✓ working', tool_off: 'off', tool_missing: '✗ not installed (container: add codex to the tools file on the computer, then run run.sh)', tool_notLoggedIn: '✗ not logged in (run {login} on the computer; a phone can finish it)', tool_notSet: 'not set up (run {jira} on the computer)', tool_noToken: '✗ no API token file (run {jira} on the computer)', tool_notLoggedInBtn: '✗ not logged in: press the button, a phone can finish it', notMounted: 'Not mounted in the container: {dirs}. The container edition uses only the folders it mounts: {mounted}; to add one, run run.sh again on the computer with it listed.', mountedNow: 'Folders mounted in the container: {mounted}', rejected: 'Not mounted in the container, so not applied: {dirs}' },
@@ -4054,6 +4059,7 @@
   setupBtn.title = setupBtn.ariaLabel = SU.title;
   setupBtn.addEventListener('click', () => openSetup(false));
   document.getElementById('su-close').addEventListener('click', closeSetup);
+  document.getElementById('su-back').addEventListener('click', closeSetup);
   closeOnBackdrop(setupq, closeSetup);
   document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !setupq.hidden) closeSetup(); });
   // Enter on the city list picks it, it does not save the whole form

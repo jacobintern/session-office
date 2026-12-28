@@ -22,7 +22,7 @@ session ─(office mod)→ ~/.claude/office/desks/<id>.json
 - **mod/**：Claude Code 的 mod。每個 session 把自己的桌卡寫成本機檔案；工作中的 session 不會呼叫任何工具，所以你用什麼權限模式都不受影響。
 - **bridge**：用 `CLAUDE_OFFICE_BRIDGE=1` 啟動的一個 session，負責把桌卡同步進頁面的資料庫，再把頁面上下的指令寫回檔案給各 session。它以 `--dangerously-skip-permissions` 執行（寫入 artifact 資料的同意沒有其他方式能預先允許），所以**不要在 bridge 分頁裡交辦任何工作**。頁面右上角的燈號顯示它最後一次同步的時間，斷線時會轉紅；斷的是你自己的網路時會直接寫明，網路回來頁面會自己接上。bridge 照頁面資料庫的內容做事（在某個資料夾開 session、轉交指令、回答權限視窗），不會檢查是誰寫的：**能寫入頁面資料的人，就能在你的 Mac 上執行工作**，所以不要把頁面的寫入權給任何人。
 - **page/**：artifact 頁面本身。
-- **install/**：讓 bridge 保持運作的 watchdog、它的 LaunchAgent，以及 `office-hook.sh`：安裝程式會把兩個 hook 加進 `~/.claude/settings.json`（旁邊留一份備份），在 session 等權限確認時通知頁面，以及回合結束時告訴頁面還有哪些背景工作在跑；mod 自己的這種 hook 可能被其他外掛擋掉。成員的權限確認也會出現在它組長的桌卡上，你在那裡按允許即可。被 auto mode 擋下的指令沒有權限視窗，頁面回答不了；想在頁面核准這類指令，把它們加進設定的 `ask` 規則（例如 `"permissions": {"ask": ["Bash(gh pr merge:*)"]}`），auto mode 就會在自己的檢查之前先跳出頁面回答得了的權限視窗。
+- **install/**：讓 bridge 保持運作的 watchdog、它的 LaunchAgent，以及 `office-hook.sh`：安裝程式會把兩個 hook 加進 `~/.claude/settings.json`（旁邊留一份備份），在 session 等權限確認時通知頁面，以及回合結束時告訴頁面還有哪些背景工作在跑；mod 自己的這種 hook 可能被其他外掛擋掉。成員的權限確認也會出現在它組長的桌卡上，你在那裡按允許即可。被 auto mode 擋下的指令沒有權限視窗可按：成員的會出現在組長桌，有「允許重跑」；單桌的只能在那桌用自己的話回（例如「允許重跑那一步」）。想在頁面核准這類指令，把它們加進設定的 `ask` 規則（例如 `"permissions": {"ask": ["Bash(gh pr merge:*)"]}`），auto mode 就會在自己的檢查之前先跳出頁面回答得了的權限視窗。
 
 ## 使用手冊
 

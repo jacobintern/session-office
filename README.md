@@ -44,10 +44,12 @@ session ─(office mod)→ ~/.claude/office/desks/<id>.json
   permission dialog, and what background work is still running when a turn
   ends; a mod's own hook on those events can be cut off by other plugins.
   A member's permission dialog also shows on its lead's desk, so you can allow
-  it there. A command auto mode blocks has no dialog for the page to answer;
-  to approve such commands from the page, add them as `ask` rules in your
-  settings (for example `"permissions": {"ask": ["Bash(gh pr merge:*)"]}`):
-  auto mode then asks before its own check, as a dialog the page can answer.
+  it there. A command auto mode blocks has no dialog to press: a member's
+  shows on its lead's desk with 允許重跑, a single desk's can only be allowed
+  by answering that desk in your own words. To approve such commands from the
+  page, add them as `ask` rules in your settings (for example
+  `"permissions": {"ask": ["Bash(gh pr merge:*)"]}`): auto mode then asks
+  before its own check, as a dialog the page can answer.
 
 ## User manual
 

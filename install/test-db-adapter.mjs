@@ -9,13 +9,14 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'mod', 'hooks', 'register.tsx'), 'utf8')
+const line = from => { const a = src.indexOf(from); return src.slice(a, src.indexOf('\n', a) + 1) }
 const cut = (from, fnName) => { const a = src.indexOf(from), f = src.indexOf(fnName, a), b = src.indexOf('\n}\n', f) + 3; return src.slice(a, b) }
 const dir = mkdtempSync(join(tmpdir(), 'db-adapter-'))
 writeFileSync(join(dir, 'ad.mts'), `type EngineInterface = any
 type StoredDoc = { version?: number; data: Record<string, unknown> }
 ${cut('function textOf', 'function textOf')}
 ${cut('function docsIn', 'function docsIn')}
-const wroteOk = (result: unknown) => /"version"\\s*:\\s*\\d+|version \\d+/.test(JSON.stringify(result))
+${line('const wroteOk = ')}
 ${cut('const NEW_DB', 'async function adCall')}
 export { adCall, docsIn, wroteOk, textOf }
 export const useNew = () => { dbTools = 'new' }

@@ -7,6 +7,45 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+### Changed
+
+- The work list's groups (by status and by parent) all start folded, with
+  the count in the title; a group you open or close stays as you left it,
+  as before. Only 完成 started folded until now.
+- A step that cannot be undone, such as a merge, no longer waits for the
+  user's own 允許 when the user's own rules or settings permit that kind of
+  step for good, the lead's dispatch quotes that permission and the member's
+  session shows no prompt for it. Deleting, a command auto mode blocks and
+  any step that does prompt still wait for the user.
+
+### Fixed
+
+- A desk's row the page had just written to (a read mark, an ack, an
+  instruction, a permission answer) refused the bridge's write of that tick
+  as version_mismatch, and the desk stayed a tick behind; the bridge now
+  reads the row back and writes once more. A write the database took
+  without naming a version (nothing changed) no longer counts as failed, and
+  the bridge's heartbeat goes out every tick, not every other one, so a long
+  tick no longer shows the bridge as down for a moment. Tests:
+  install/test-desk-write.mjs.
+- Two calls of one turn that both asked for permission (two delete_artifact
+  calls, 2026-12-25) shared one request file, and any call returning in that
+  turn (a shell command) marked the dialog settled: the page showed one
+  prompt, said 權限已處理 when the shell command returned, and the second
+  dialog waited unseen in the terminal for days with the desk at 工作中. Now
+  only the call that asked settles its dialog (also when it is refused), and
+  the second prompt waits its turn in the hook, then asks on the page anew.
+  Tests: install/test-perm-asks.mjs, install/test-perm-queue.mjs.
+- On a phone the 設定 and 新開 session windows could not be closed: a phone
+  hides a window's × and uses a ‹ 回清單 button at the bottom, which these
+  two did not have. They have it now, and their long forms scroll inside
+  the window instead of pushing the buttons off the screen. The 設定 tile in the phone's row of
+  characters is gone; ⚙ next to the language switch opens the same window.
+- The lead's rules contradicted themselves on a step a member's auto mode
+  refused: rule 8 said the page shows it on the lead's desk with 允許重跑,
+  rule 9 still sent the user to the member's terminal tab. Rule 9 now says
+  the same as rule 8, and the READMEs say where such a step can be allowed
+  (the lead's desk for a member, the desk's own words for a single desk).
 ### Security
 
 - An attachment id from the page that is not a plain id (`../x`) is skipped;

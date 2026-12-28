@@ -96,6 +96,22 @@ case "$1" in
     rm -f "$answer"
     print -r -- "{\"at\":$started,\"event\":$input}" > "$dir/perm-$sid.json"
     for i in {1..1200}; do   # 10 minutes; the page stops offering 允許／拒絕 after that (PERM_PAGE_MS)
+      # Two calls of one turn ask at once: each hook writes the same file, so the page sees one request and the
+      # other's dialog waited unseen in the terminal (2026-12-25, two delete_artifact calls). The one not in the
+      # file waits its turn, then asks anew, once the first's call has returned (the mod marks it settled).
+      cur=$(grep -Eo '"at":[0-9]+' "$dir/perm-$sid.json" 2>/dev/null | head -1 | tr -dc 0-9)
+      if [ -n "$cur" ] && [ "$cur" != "$started" ]; then
+        st=0
+        [ -f "$settled" ] && st=$(<"$settled")
+        # the mod writes settled once the call in the file returns; one that never did is over after the 10-minute wait
+        if [ "${st:-0}" -ge "$cur" ] || [ $(( ${$(( EPOCHREALTIME * 1000 ))%.*} - cur )) -gt 600000 ]; then
+          started=${$(( EPOCHREALTIME * 1000 ))%.*}
+          rm -f "$answer"
+          print -r -- "{\"at\":$started,\"event\":$input}" > "$dir/perm-$sid.json"
+        fi
+        sleep 0.5
+        continue
+      fi
       if [ -f "$answer" ] && grep -Eq "\"for\": *${started}[,} ]" "$answer"; then
         behavior=$(grep -Eo '"behavior": *"[a-z]+"' "$answer" | grep -Eo '(allow|deny)')
         rm -f "$answer"

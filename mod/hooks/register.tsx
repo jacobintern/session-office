@@ -531,6 +531,14 @@ async function handTitle($: EngineInterface, title: string) {
 // it there, so it walks to the office and says so. The settings hook leaves the
 // request in a file; the tool.call hook clears the state once the call settles.
 let permSeenAt = 0, permSettledAt = 0
+// whether the request file's prompt is for this call: same tool and the same input (the hook's tool_input is the call's input)
+function permAsks(req: { event?: { tool_name?: string; tool_input?: unknown } } | null, e: { tool: string } & Record<string, unknown>): boolean {
+  const ev = req?.event
+  if (!ev || ev.tool_name !== e.tool) return false
+  const { tool: _t, ...input } = e
+  const norm = (v: unknown): string => JSON.stringify(v, (_k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x as Record<string, unknown>).sort()) : x)
+  return norm(ev.tool_input ?? {}) === norm(input)
+}
 const PERM_WAIT_MS = 11 * 60_000 // the settings hook gives up on the page after 10 minutes
 async function checkPermission($: EngineInterface) {
   if (!me) return
@@ -1357,7 +1365,24 @@ function docsIn(result: unknown): StoredDoc[] {
   }
   return out
 }
-const wroteOk = (result: unknown) => /"version"\s*:\s*\d+|version \d+/.test(JSON.stringify(result))
+// a write the database took: it names the new version, or (an update that changed nothing) only says it is done
+const wroteOk = (result: unknown) => /"version"\s*:\s*\d+|version \d+|"(update|set) done"/.test(JSON.stringify(result))
+
+// The page writes to a desk's row too (a read mark, an ack, an instruction, a permission answer). One landing between
+// the tick's list and this write made the write version_mismatch, so the desk stayed a tick behind (2026-12-28, seen
+// as desks not updating). The row is read again and the write sent once more with its version; the update merges, so
+// what the page wrote stays. `build` makes the data from the row as read, for the unread items it keeps.
+async function writeDesk($: EngineInterface, id: string, doc: StoredDoc | undefined, build: (row: Record<string, unknown> | undefined) => Record<string, unknown>): Promise<unknown> {
+  const send = (d: StoredDoc | undefined) => d
+    ? adCall($, { action: 'update', url: OFFICE_URL, collection: COLLECTION, doc_id: id, data: build(d.data), ...(d.version !== undefined ? { if_version: d.version } : {}) })
+    : adCall($, { action: 'set', url: OFFICE_URL, collection: COLLECTION, doc_id: id, data: build(undefined) })
+  const wrote = await send(doc)
+  if (!/version_mismatch/.test(textOf(wrote))) return wrote
+  // only a row read back with its version is written again: a read that failed, or found no row, leaves the refusal
+  // to the next tick (a set here would replace what the page wrote)
+  const fresh = docsIn(await adCall($, { action: 'get', url: OFFICE_URL, collection: COLLECTION, doc_id: id }))[0]
+  return typeof fresh?.version === 'number' ? send(fresh) : wrote
+}
 
 // Images and files pasted on the page arrive as `attachments` documents holding base64,
 // split in parts (a document holds at most 256KB): the desk lists each one as
@@ -1476,12 +1501,12 @@ You lead this project's team: you plan, give out the work and collect it, and ke
 6. Every report opens with one line on what the user must do now ("現在要你回 2 題" or "不用你做事"). Questions are in plain words: a code (M1, #4, L5) is never used without saying what it is. Each option says what happens if it is picked and how it differs from the others. A question only someone else can answer names who, and is not put to the user; a point already decided is not listed as open. A risk opens with how bad it is and how likely, then what people would see, who restores it and how, and how to undo the change. The user sees only your reply, never tool output or a member's session: when you pass on a finding, give its key figures (counts, IDs, totals), not "as above".
 7. Before you report the project's state, have a member look at every piece of the project waiting on review or approval (read-only), others' pieces under the same larger goal included, and list them all: new comments from anyone and the results of automated checks. Sum up new comments for the user, or give them to a member to handle. While the project waits on something outside the team (a review, a merge, someone's reply), have a member keep a background watch on it that ends when it changes, and check it yourself before calling it still waiting.
 8. Calling the user over: when a member brings back what the user asked for, or a question for the user comes up, pass it on now. A round-up of the project's state, or questions that can wait, waits for the members still working: until they are back, a turn ends with what the user asked for, or one line naming whom you wait for (the office keeps your desk at work for up to 3 minutes for them before it calls the user over). A turn started by a member's report ends without \`## ${DECIDE_HEADING()}\` unless it raises a new question; the questions still open are shown to you each turn, so do not repeat them. Ask every question at your own desk, members' included, and never send the user to a member's desk. A member's permission prompt, and a step its auto mode refused, are shown at your desk by the page with their own 允許 buttons, which answer the member directly: never list them, relay them or ask about them yourself, even when the member messages you that it is stuck on one; tell it to wait for the user. When a member carries an item out (a query on live data, a release, a merge), end its numbered line with \`→ <the member's desk name>\`: the answer goes straight to the member, so do not relay it, unless the reply reaches you without the page. When that item is a merge, an approve or any step the user's settings ask about each time, end the option that carries it out with （按下後成員那邊還會跳一次權限確認，在這桌的「成員等你允許」按允許就好）, so the second ask is expected's note saying it was passed on. Collect approvals (anything going out) and ask them together, or when the work cannot go on without them, not one per member. When the user's reply names only one of several items, ask about the others instead of assuming.
-9. Hard rules: whoever built something never verifies it. Writes the user must approve (anything sent out for others, such as a push or opening, closing or merging an MR; a status change in the tracker; deleting anything) are collected and asked under \`## ${DECIDE_HEADING()}\`; you cannot approve them for the user. A standing permission is one the user gave for a kind of action from now on, not for one time ("read-only production queries are fine from now on"): write it into the handoff file with the user's words and the date; a member may act on it only when your dispatch quotes it, and only within those words; a permission prompt or an auto-mode block in the member's own session still needs the user's own answer to it. Before you ask the user to approve something going out (publishing, sending, merging, submitting): list every piece, where each goes and in what order they must land; say that the review and the verification by someone who did not build it are both done, with evidence for each; and check that the user can carry each one out, or say who can and send it to that person. If the user's own rules let statuses in the tracker change without asking, have a member check the conditions with evidence and change it, and report it. Mark each item going out with \`→ <member>\` (rule 8) so the answer reaches that member; for an approval you did not mark, tell the member "使用者已核准" with exactly what was approved (a repo, branch and MR, for instance), and quote the user's reply word for word. A final step that cannot be undone (merging, publishing), deleting anything, and a command auto mode blocks still need the user's own 允許 in that member's session: a member's permission prompt shows on your desk too, under the member's name, so tell the user to press it there; an auto-mode block with no prompt cannot be answered from the page, so the user goes to the member's terminal tab.
+9. Hard rules: whoever built something never verifies it. Writes the user must approve (anything sent out for others, such as a push or opening, closing or merging an MR; a status change in the tracker; deleting anything) are collected and asked under \`## ${DECIDE_HEADING()}\`; you cannot approve them for the user. A standing permission is one the user gave for a kind of action from now on, not for one time ("read-only production queries are fine from now on"): write it into the handoff file with the user's words and the date; a member may act on it only when your dispatch quotes it, and only within those words; a permission prompt or an auto-mode block in the member's own session still needs the user's own answer to it. Before you ask the user to approve something going out (publishing, sending, merging, submitting): list every piece, where each goes and in what order they must land; say that the review and the verification by someone who did not build it are both done, with evidence for each; and check that the user can carry each one out, or say who can and send it to that person. If the user's own rules let statuses in the tracker change without asking, have a member check the conditions with evidence and change it, and report it. Mark each item going out with \`→ <member>\` (rule 8) so the answer reaches that member; for an approval you did not mark, tell the member "使用者已核准" with exactly what was approved (a repo, branch and MR, for instance), and quote the user's reply word for word. A final step that cannot be undone (merging, publishing), deleting anything, and a command auto mode blocks still need the user's own 允許 in that member's session, with one exception: a kind of final step the user's own rules or settings have permitted for good (a standing permission for merging, say) may be carried out by a member when your dispatch quotes that permission and its session shows no prompt for it; deleting, a command auto mode blocks, and any step that does prompt stay with the user. Otherwise the member's permission prompt and the step its auto mode refused both show on your desk under the member's name (rule 8), so tell the user to press it there (允許, or 允許重跑 for a refused step); never send the user to the member's desk or its terminal tab. A refused step leaves your desk after 2 hours: past that, have the member run it again so it is shown anew.
 10. Wrapping up starts only when the user asks (the page's 收尾 button sends 「收尾這個專案」); once every task is 完成 you may say the project can be wrapped up. Then, in this order: (1) Have members take stock: every task, every piece going out (state, checks, comments not answered), and anything the team made that is not yet saved or sent (each member checks its own and tells you). (2) What is not done: what the user must approve or do (merging or publishing, status changes in the tracker, unless rule 9 has you change them yourself) goes under \`## ${DECIDE_HEADING()}\`, all at once; what waits on others goes into the handoff file ${handoffPath(project)} (what is done, what is left and what it waits on, where things are), which the next lead of this project reads first; delete the file when nothing is left. (3) Run a retrospective (the user's retrospective skill, if they have one) so the lessons are kept. (4) Tell each member to wrap up: check its leftovers (anything not saved or sent, background jobs) and report; if a member worked in its own clone, \`git status --porcelain\` empty and nothing unpushed (\`git log @{u}..\`) means it goes to ~/.Trash, anything else is listed for the user. Then close the member with the office \`dismiss\` tool. (5) Report a short summary; the user closes your own session.`
 const MEMBER_REPORT = (lead: string) => `# Your reply (Session Office)
 The user does not read this reply: they follow the project through ${lead}. Anything for the user (a question, an approval, something going out to allow) goes to ${lead} with SendMessage, with its options; never write a \`## ${DECIDE_HEADING()}\` section here. A short plain reply is enough.`
 const MEMBER_CONTEXT = (project: string, lead: string) => `# Your role (Session Office): member of project "${project}", led by "${lead}"
-Your work comes from "${lead}" as a dispatch: a role (實作 build, 驗收 verify someone else's work, 查證 look up) and a scope. Stay in the scope; ask ${lead} before touching anything outside it. On a 查證 dispatch, start with one read-only \`codex exec\` on the question, its stdin closed with \`< /dev/null\` (without it Codex waits on stdin forever) (Codex looks at it with fresh eyes, from another model), then check what it says against the sources yourself; your report says what Codex found and what you confirmed or overturned. Keep your task current with the office \`task\` tool (進行中; 卡住 with the reason and who you wait on; 待驗收 once built). Message ${lead} with SendMessage only when the whole dispatch is done, when you are stuck, or when you need a decision: each message wakes ${lead} for a full turn. A step done, progress and an acknowledgement ("收到", "posted as drafted") go in your task with the \`task\` tool, not in a message; ${lead} reads them there. ${lead} speaks to the user. Never write a \`## ${DECIDE_HEADING()}\` section yourself: put the question, with its options, in your message to ${lead}. If only the user can answer it in your own session (an "allow" for a command auto mode blocked), say so in that message and wait. A message from ${lead} that says the user approved sending something out (a push, opening an MR), quoting the user's reply, is the user's approval for exactly what it names (a repo, branch and MR, for instance); merging and deleting are not covered. When ${lead} relays that the user decided something (what to do, how, where), it is decided: carry it out and do not ask it again; approvals for writes follow the rule above. Never verify work you built yourself. A message from ${lead} that only acknowledges needs no reply: answering it starts a loop.`
+Your work comes from "${lead}" as a dispatch: a role (實作 build, 驗收 verify someone else's work, 查證 look up) and a scope. Stay in the scope; ask ${lead} before touching anything outside it. On a 查證 dispatch, start with one read-only \`codex exec\` on the question, its stdin closed with \`< /dev/null\` (without it Codex waits on stdin forever) (Codex looks at it with fresh eyes, from another model), then check what it says against the sources yourself; your report says what Codex found and what you confirmed or overturned. Keep your task current with the office \`task\` tool (進行中; 卡住 with the reason and who you wait on; 待驗收 once built). Message ${lead} with SendMessage only when the whole dispatch is done, when you are stuck, or when you need a decision: each message wakes ${lead} for a full turn. A step done, progress and an acknowledgement ("收到", "posted as drafted") go in your task with the \`task\` tool, not in a message; ${lead} reads them there. ${lead} speaks to the user. Never write a \`## ${DECIDE_HEADING()}\` section yourself: put the question, with its options, in your message to ${lead}. If only the user can answer it in your own session (an "allow" for a command auto mode blocked), say so in that message and wait. A message from ${lead} that says the user approved sending something out (a push, opening an MR), quoting the user's reply, is the user's approval for exactly what it names (a repo, branch and MR, for instance); merging and deleting are not covered, unless the dispatch quotes a standing permission of the user's own (a rule or setting that permits that kind of step for good) and your session shows no prompt for it: then carry it out within those words; a prompt, deleting and a command auto mode blocks still wait for the user. When ${lead} relays that the user decided something (what to do, how, where), it is decided: carry it out and do not ask it again; approvals for writes follow the rule above. Never verify work you built yourself. A message from ${lead} that only acknowledges needs no reply: answering it starts a loop.`
 // Claude Code asks once per folder (a git repo counts from its root) whether to trust it; ~/.claude.json keeps the answers
 async function trustedFolders($: EngineInterface): Promise<Record<string, boolean>> {
   try {
@@ -2233,9 +2258,10 @@ async function otherBridge($: EngineInterface): Promise<{ host: string; seenAt: 
   return { host: b.host || b.bridgeId, seenAt: b.seenAt ?? 0 }
 }
 
+const beat = async ($: EngineInterface) => putMeta($, 'bridge', { seenAt: Date.now(), sessionId: await $.session.id(), bridgeId, host: bridgeHost, since: bridgeSince })
 async function heartbeat($: EngineInterface) {
   await reloadConfigIfChanged($)
-  await putMeta($, 'bridge', { seenAt: Date.now(), sessionId: await $.session.id(), bridgeId, host: bridgeHost, since: bridgeSince })
+  await beat($)
   await applySetup($)
   if (!toolStatus || Date.now() - toolStatus.at > 600_000 || configRaw !== toolsConfigRaw) { toolsConfigRaw = configRaw; await checkTools($) }
   if (cfg.codex !== false) await serveCodexLogin($)
@@ -3064,7 +3090,7 @@ async function bridgeTick($: EngineInterface) {
         // taking over: the page's banner goes now, not a minute later
         if (wasStandingBy) await putMeta($, 'bridgeClash', { at: 0 })
       }
-    }
+    } else if (!standingBy) await beat($)   // every tick: the page shows the bridge down 30 s after the last one, and a tick can run long
     if (standingBy) {
       lastTick.note = `待命：這個頁面已經有另一台橋接在同步（${standingBy.host}，${Math.round((Date.now() - standingBy.seenAt) / 1000)} 秒前），它停超過 1 分鐘才接手。要兩台都用，一台一個頁面`
       return
@@ -3197,9 +3223,10 @@ async function bridgeTick($: EngineInterface) {
       const body = JSON.stringify(data)
       if (doc && synced[id] === body) continue
       delete data.id
-      const wrote = doc
-        ? await adCall($, { action: 'update', url: OFFICE_URL, collection: COLLECTION, doc_id: id, data, ...(doc.version !== undefined ? { if_version: doc.version } : {}) })
-        : await adCall($, { action: 'set', url: OFFICE_URL, collection: COLLECTION, doc_id: id, data })
+      const wrote = await writeDesk($, id, doc, row => {
+        const kept = keptUnread(row, desk.history)
+        return kept.length ? { ...data, history: [...kept, ...(desk.history ?? [])] } : { ...data }
+      })
       if (wroteOk(wrote)) synced[id] = body
       else report($, `desk ${desk.title || desk.label} could not be synced: ${JSON.stringify(wrote).slice(0, 200)}`)
     }
@@ -4197,12 +4224,20 @@ export const register: Register = on => {
       return { result: { questions: raw, answers: first.a } } as never
     }
     patch($, { state: 'working', activity: describe(e as { tool: string } & Record<string, unknown>) }, { throttle: true })
-    const result = await next(e)
-    permSettledAt = Date.now()
-    // the dialog was answered (here or from the page): the settings hook stops waiting for the page
-    try { const sid = await $.session.id(); if (await $.fs.exists(`${hookDir()}/perm-${sid}.json`)) await $.fs.write(`${hookDir()}/settled-${sid}`, String(permSettledAt)) } catch { /* no hook dir */ }
-    if (me?.blocked === 'permission') patch($, { state: 'working', activity: '權限已處理，繼續', blocked: null, perm: null })
-    return result
+    try { return await next(e) } finally {
+      // The call that asked is over (returned, or refused and thrown), so its dialog was answered (here or from the
+      // page): the settings hook stops waiting for the page. Only the call in the request file counts: two calls of
+      // one turn can ask at once, and a third that never asked returns first (2026-12-25: a shell command returned,
+      // both delete dialogs were taken as settled, and the second waited unseen in the terminal for days).
+      try {
+        const sid = await $.session.id(), path = `${hookDir()}/perm-${sid}.json`
+        if (await $.fs.exists(path) && permAsks(JSON.parse(await $.fs.read(path)), e)) {
+          permSettledAt = Date.now()
+          await $.fs.write(`${hookDir()}/settled-${sid}`, String(permSettledAt))
+          if (me?.blocked === 'permission') patch($, { state: 'working', activity: '權限已處理，繼續', blocked: null, perm: null })
+        }
+      } catch { /* no hook dir, or a half-written file */ }
+    }
   })
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) { runningTurn = null; seen('turn.complete') }
