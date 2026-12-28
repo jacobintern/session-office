@@ -35,7 +35,7 @@ delivery, forward and context warning (`logEvent`), UTC, 7 days, this Mac only.
 - **bridge** — `bridgeTick` is the loop; `putMeta` / `putDoc` (every page-database write: a document
   that exists takes a write only with its `if_version`, so a bare `set` lands once and never again),
   `assignSeats`, `runChecks`, `doctor`;
-  teams: `forwardQuestions`, `warnMemberContext`, `openHires`.
+  teams: `forwardQuestions`, `warnMemberContext`, `openHires` (`teamTaken`, `tellHireFailures`).
 - **hooks** — `prompt.submit` adds `REPORT_FORMAT`, the board, `LEAD_CONTEXT` /
   `MEMBER_CONTEXT` (once, as `roleShown` tracks), `handoffDrift`, `leadHandsOn`, `OPEN_QUESTIONS_CONTEXT`
   (`questionsLeft`); `turn.complete` sets the report, `asked` and `history`.

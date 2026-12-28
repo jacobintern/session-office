@@ -1597,13 +1597,106 @@ async function checkHandovers($: EngineInterface) {
     await tellHandoverFailed($, from, error)
   }
 }
-async function openHires($: EngineInterface) {
+// A hire asked for or opened, whose desk is not up yet, still takes a place on the team and its name: hire counted the
+// desks alone, so four hires in one turn all passed a limit of 3 and one name asked twice opened two desks (2026-12-25
+// review). And a hire that failed (a clone, the tab, a claude that never started) only went to the events log, while the
+// lead waited on a member that never came. One record per hire the bridge took up, in hired/, until its desk shows or the
+// lead has been told it failed.
+const hiredDir = () => `${officeDir}/hired`
+const hiredPath = (leadId: string, at: number) => `${hiredDir()}/${leadId}-${at}.json`
+const HIRE_START_MS = 10 * 60_000
+const HIRE_TELL_MAX_MS = 24 * 60 * 60_000
+const DESK_SEEN_MS = 30 * 60 * 1000
+type HireAsk = { project: string; name: string; kind?: 'lead' }
+type Hired = { project: string; lead: string; leadId: string; name: string; at: number; openedAt: number; failed?: string }
+// the places and names a team holds: its live member desks, the hires still waiting for the bridge, and the hires opened
+// but not yet on a desk (one that failed holds nothing)
+function teamTaken(team: string, desks: Desk[], asks: HireAsk[], hired: Hired[], now: number): { members: number; names: Set<string> } {
+  const live = desks.filter(d => d.state !== 'gone' && now - (d.seenAt ?? 0) <= DESK_SEEN_MS)
+  const names = new Set(live.map(d => (d.title || '').trim()).filter(Boolean))
+  let members = live.filter(d => d.role === 'member' && rootOf(d.project) === team).length
+  for (const a of asks) { if (a.kind === 'lead') continue; names.add(a.name); if (a.project === team) members++ }
+  for (const h of hired) {
+    if (h.failed || names.has(h.name) || now - h.openedAt >= HIRE_START_MS) continue
+    names.add(h.name)
+    if (h.project === team) members++
+  }
+  return { members, names }
+}
+// why the bridge does not open this hire now (the hire tool checks the same when it is asked; this is for the asks of one
+// turn that both passed it, or a desk that came up since)
+function hireRefusedNow(h: HireAsk & { cap?: number }, desks: Desk[], hired: Hired[], now: number): string {
+  const cap = Math.min(5, Math.max(1, Number(h.cap) || TEAM_CAP))
+  const t = teamTaken(h.project, desks, [], hired, now)
+  if (t.names.has(h.name)) return `已經有一桌叫「${h.name}」`
+  if (t.members >= cap) return `團隊已經 ${t.members} 位成員（上限 ${cap} 位）`
+  return ''
+}
+// what a hire record asks of the bridge now: drop it (its desk is up, or its lead long gone), mark it failed (opened
+// HIRE_START_MS ago and no desk came), tell its lead, or nothing yet
+function hiredDue(h: Hired, desks: Desk[], now: number): 'drop' | 'fail' | 'tell' | 'wait' {
+  if (!h.failed) {
+    if (desks.some(d => d.state !== 'gone' && d.role === 'member' && (d.title || '').trim() === h.name)) return 'drop'
+    return now - h.openedAt >= HIRE_START_MS ? 'fail' : 'wait'
+  }
+  return now - h.openedAt >= HIRE_TELL_MAX_MS ? 'drop' : 'tell'
+}
+const HIRE_FAILED_NOTE = (name: string, reason: string) => `（Session Office：成員「${name}」沒有開起來（${reason.slice(0, 200)}）。它不佔名額：要的話重新 hire，或把工作交給現有成員，並在這次回報裡告訴使用者。）`
+async function readHired($: EngineInterface): Promise<{ path: string; h: Hired }[]> {
+  const out: { path: string; h: Hired }[] = []
+  try {
+    for (const f of (await $.process.run(['ls', hiredDir()], { timeoutMs: 5000 })).stdout.split('\n').filter(x => x.endsWith('.json'))) {
+      const path = `${hiredDir()}/${f}`
+      try { out.push({ path, h: JSON.parse(await $.fs.read(path)) as Hired }) } catch { /* half-written */ }
+    }
+  } catch { /* none yet */ }
+  return out
+}
+// the hires still waiting for the bridge, for the hire tool's count
+async function readHireAsks($: EngineInterface): Promise<HireAsk[]> {
+  const out: HireAsk[] = []
+  try {
+    for (const f of (await $.process.run(['ls', hiresDir()], { timeoutMs: 5000 })).stdout.split('\n').filter(x => x.endsWith('.json'))) {
+      try { out.push(JSON.parse(await $.fs.read(`${hiresDir()}/${f}`)) as HireAsk) } catch { /* half-written */ }
+    }
+  } catch { /* none */ }
+  return out
+}
+// a failed hire is told to its lead (by name: a lead handed over keeps it) like the other notices: when the lead is not at
+// work and nothing waits in its inbox; until then it waits for a later round
+async function tellHireFailures($: EngineInterface, desks: Desk[]) {
+  const now = Date.now()
+  for (const { path, h } of await readHired($)) {
+    const due = hiredDue(h, desks, now)
+    if (due === 'wait') continue
+    if (due === 'drop') { await $.process.run(['rm', '-f', path], { timeoutMs: 5000 }); continue }
+    if (due === 'fail') {
+      const failed = `分頁開了 ${Math.round((now - h.openedAt) / 60_000)} 分鐘，成員一直沒出現，可能 claude 沒啟動`
+      await $.fs.write(path, JSON.stringify({ ...h, failed }))
+      logEvent($, 'hire-failed', { project: h.project, lead: h.lead, name: h.name, reason: failed })
+      continue
+    }
+    const lead = leadNamed(desks, h.lead) ?? desks.find(d => d.id === h.leadId && d.state !== 'gone')
+    if (!lead || lead.state === 'working' || lead.blocked) continue
+    if (await inboxPending($, lead.id, lead.instructionDoneAt)) continue
+    await $.fs.write(inboxPath(lead.id), JSON.stringify({ instruction: `<cross-session-message from-name="${OFFICE_SENDER}">\n${HIRE_FAILED_NOTE(h.name, h.failed!)}\n${OFFICE_NOTICE_TAIL}`, instructionAt: Date.now() }))
+    await $.process.run(['rm', '-f', path], { timeoutMs: 5000 })
+    logEvent($, 'hireFailedTold', { project: h.project, lead: h.lead, name: h.name })
+  }
+}
+async function openHires($: EngineInterface, desks: Desk[]) {
   let files: string[] = []
   try { files = (await $.process.run(['ls', hiresDir()], { timeoutMs: 5000 })).stdout.split('\n').filter(f => f.endsWith('.json')) } catch { return }
+  const asks: { f: string; path: string; h: { project: string; lead: string; name: string; cwd: string; clone?: boolean; task: string; kind?: 'lead'; from?: string; cap?: number; at?: number } }[] = []
   for (const f of files) {
     const path = `${hiresDir()}/${f}`
-    let h: { project: string; lead: string; name: string; cwd: string; clone?: boolean; task: string; kind?: 'lead'; from?: string; cap?: number; at?: number }
-    try { h = JSON.parse(await $.fs.read(path)) } catch { continue }
+    try { asks.push({ f, path, h: JSON.parse(await $.fs.read(path)) }) } catch { /* half-written; next round */ }
+  }
+  if (!asks.length) return
+  await $.process.run(['mkdir', '-p', hiredDir()], { timeoutMs: 5000 }).catch(() => {})
+  const hired = (await readHired($)).map(x => x.h)
+  // in the order they were asked: of two asks over the limit the later one is refused
+  for (const { f, path, h } of asks.sort((a, b) => (a.h.at ?? 0) - (b.h.at ?? 0))) {
     await $.process.run(['rm', '-f', path], { timeoutMs: 5000 })
     if (h.kind === 'lead') {
       const from = h.from ?? ''
@@ -1616,12 +1709,18 @@ async function openHires($: EngineInterface) {
       if (error) await tellHandoverFailed($, from, error)
       continue
     }
-    let cwd = h.cwd, error: string | null = null
-    if (h.clone) { const c = await cloneFor($, h.cwd, h.project, h.name); if (c.error) error = c.error; else cwd = c.dir! }
+    const now = Date.now(), at = h.at ?? now
+    // the desk id of the lead that asked: the hire tool names the file <desk id>-<at>.json
+    const leadId = f.slice(0, -'.json'.length).replace(/-\d+$/, '')
+    let cwd = h.cwd, error: string | null = hireRefusedNow(h, desks, hired, now) || null
+    if (!error && h.clone) { const c = await cloneFor($, h.cwd, h.project, h.name); if (c.error) error = c.error; else cwd = c.dir! }
     if (!error) {
       const first = `<cross-session-message from-name="${h.lead.replace(/"/g, "'")}">\n${h.task}`
       error = await openTab($, `cd ${shellQuote(cwd)} && CLAUDE_OFFICE_TITLE=${shellQuote(h.name)} CLAUDE_OFFICE_PROJECT=${shellQuote(h.project)} CLAUDE_OFFICE_ROLE=member CLAUDE_OFFICE_LEAD=${shellQuote(h.lead)} claude ${shellQuote(first)}` + TAB_EXIT, h.name)
     }
+    const rec: Hired = { project: h.project, lead: h.lead, leadId, name: h.name, at, openedAt: now, ...(error ? { failed: error } : {}) }
+    hired.push(rec)
+    await $.fs.write(hiredPath(leadId, at), JSON.stringify(rec)).catch(error => report($, `hire record: ${String(error).slice(0, 160)}`))
     logEvent($, error ? 'hire-failed' : 'hire', { project: h.project, lead: h.lead, name: h.name, cwd, ...(error ? { reason: error } : {}) })
   }
 }
@@ -3242,7 +3341,8 @@ async function bridgeTick($: EngineInterface) {
     try { await warnMemberQuiet($, live.map(id => files.get(id)!).filter(Boolean)) } catch (error) { report($, `member quiet: ${String(error).slice(0, 200)}`) }
     try { await warnMemberStopped($, live.map(id => files.get(id)!).filter(Boolean)) } catch (error) { report($, `member stopped: ${String(error).slice(0, 200)}`) }
     await openRequestedSessions($)
-    await openHires($)
+    await openHires($, live.map(id => files.get(id)!).filter(Boolean))
+    try { await tellHireFailures($, live.map(id => files.get(id)!).filter(Boolean)) } catch (error) { report($, `hire failures: ${String(error).slice(0, 200)}`) }
     await checkHandovers($)
 
     for (const [id, doc] of docs) {
@@ -3825,7 +3925,7 @@ export const register: Register = on => {
           isDeferred: false,
         })
       } catch (error) { report($, `handover tool not registered: ${String(error)}`) }
-      await $.process.run(['mkdir', '-p', taskPostDir(), hiresDir(), dirname(handoffPath('x'))], { timeoutMs: 5000 }).catch(() => {})
+      await $.process.run(['mkdir', '-p', taskPostDir(), hiresDir(), hiredDir(), dirname(handoffPath('x'))], { timeoutMs: 5000 }).catch(() => {})
       await $.process.run(['mkdir', '-p', boardPostDir(), workPostDir()], { timeoutMs: 5000 }).catch(() => {})
       $.clock.after(15_000, () => { void startupCheck($) })
     }
@@ -3885,18 +3985,16 @@ export const register: Register = on => {
     if (unnamed) return { deny: unnamed }
     leadDispatched = true
     if (!name || !task) return { deny: 'hire needs a name and the dispatch (task).' }
-    // the members now in the office: desks of this project opened as members
-    let members = 0, taken = false
+    // the members now in the office (desks of this project opened as members), with the hires asked or opened whose desk
+    // is not up yet
+    const desks: Desk[] = []
     for (const f of (await $.process.run(['ls', deskDir()], { timeoutMs: 5000 })).stdout.split('\n').filter(x => x.endsWith('.json'))) {
-      try {
-        const d = JSON.parse(await $.fs.read(`${deskDir()}/${f}`)) as Desk
-        if (Date.now() - d.seenAt > 30 * 60 * 1000) continue
-        if (d.role === 'member' && rootOf(d.project) === team) members++
-        if ((d.title || '').trim() === name) taken = true
-      } catch { /* half-written */ }
+      try { desks.push(JSON.parse(await $.fs.read(`${deskDir()}/${f}`)) as Desk) } catch { /* half-written */ }
     }
+    const held = teamTaken(team, desks, await readHireAsks($), (await readHired($)).map(x => x.h), Date.now())
+    const members = held.members, taken = held.names.has(name)
     const cap = me.cap ?? TEAM_CAP
-    if (members >= cap) return { deny: `The team already has ${members} members (limit ${cap}). Ask the user under \`## ${DECIDE_HEADING()}\` before hiring more, or give the work to a member you have.` }
+    if (members >= cap) return { deny: `The team already has ${members} members (limit ${cap}), counting hires not on a desk yet. Ask the user under \`## ${DECIDE_HEADING()}\` before hiring more, or give the work to a member you have.` }
     if (taken) return { deny: `A desk named "${name}" is already in the office; pick another name.` }
     const cwd = String(a.cwd ?? '').trim().replace(/^~(?=\/|$)/, home) || me.cwd
     // a folder Claude Code was never told to trust stops the new session at that prompt, which only the user answers
@@ -3905,8 +4003,8 @@ export const register: Register = on => {
       if (untrusted) return { deny: `"${untrusted}" has never been trusted in Claude Code, so the new session would stop at the trust prompt until the user answers it at the computer. Hire it in a trusted folder instead (${(await trustedAncestor($, cwd)) ?? 'one you already work in'}) and give it the repo's path in the dispatch; only if it must start inside this repo, list it for the user as a 〔等你・電腦〕 to-do and say which tab waits.` }
     }
     const at = Date.now()
-    await $.fs.write(`${hiresDir()}/${me.id}-${at}.json`, JSON.stringify({ project: team, lead: me.title || me.label, name, cwd, clone: !!a.clone, task, at }))
-    return { result: `Hiring "${name}"${a.clone ? ' in its own clone' : ''}: the bridge opens it within a few seconds (a clone can take longer), with your dispatch as its first message. It answers you with SendMessage.` }
+    await $.fs.write(`${hiresDir()}/${me.id}-${at}.json`, JSON.stringify({ project: team, lead: me.title || me.label, name, cwd, clone: !!a.clone, task, cap, at }))
+    return { result: `Hiring "${name}"${a.clone ? ' in its own clone' : ''}: the bridge opens it within a few seconds (a clone can take longer), with your dispatch as its first message. It answers you with SendMessage; if it does not come up, the office tells you.` }
   })
   // the member's own inbox gets /exit, as the page's 開除 button does
   on('tool.call', { tool: 'mcp__office__dismiss' }, async ($, e) => {

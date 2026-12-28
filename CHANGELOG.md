@@ -46,6 +46,13 @@ under **Unreleased**.
   rule 9 still sent the user to the member's terminal tab. Rule 9 now says
   the same as rule 8, and the READMEs say where such a step can be allowed
   (the lead's desk for a member, the desk's own words for a single desk).
+- A lead could go over its member limit, or open two desks of one name, by
+  hiring several in one turn: hire counted only the desks already up. Hires
+  not on a desk yet now count, and the bridge checks again before it opens
+  one. A hire that does not come up (the clone or the tab failed, or no desk
+  appeared within 10 minutes) is now told to the lead, and the events panel
+  shows it in red with the reason.
+
 ### Security
 
 - An attachment id from the page that is not a plain id (`../x`) is skipped;
