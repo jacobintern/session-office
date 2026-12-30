@@ -2552,9 +2552,15 @@
   }
   const decideCount = t => (t.match(/^(?:[-*+]|\d+[.)])\s+/gm) || []).length || 1;
   const pausingAt = {};   // desk id → when 暫停 was pressed, until the desk stops working
+  // a selection in the window (to copy a line of a report on a phone) survives a sync: the sections below are rebuilt
+  // every few seconds, which dropped it (2026-12-30: "偶爾選不了字"); the fill waits until the selection is gone
+  let fillHeld = false;
+  const selectingIn = el => { const sel = window.getSelection ? window.getSelection() : null; return !!(sel && !sel.isCollapsed && sel.rangeCount && el.contains(sel.anchorNode)); };
+  document.addEventListener('selectionchange', () => { if (fillHeld && modalId && !selectingIn(modal)) { fillHeld = false; fillModal(); } });
   function fillModal() {
     const d = desks.get(modalId);
     if (!d) { closeModal(); return; }
+    if (selectingIn(modal)) { fillHeld = true; return; }
     const st = effState(d), lv = liveness(d);
     // taken from the inbox is not yet delivered: the desk says when its turn started, was resent, or never came
     const dv = deliveryOf(d), pending = isPending(d);

@@ -20,6 +20,11 @@ under **Unreleased**.
 
 ### Changed
 
+- A reply's `## 要你決定` no longer brings back an item as it was asked: the
+  session is told to look each open item up first (its MR, ticket, job, a
+  teammate's result, its own later work), drop one settled meanwhile and
+  rewrite one whose situation changed, before carrying it over.
+
 - The work list's groups (by status and by parent) all start folded, with
   the count in the title; a group you open or close stays as you left it,
   as before. Only 完成 started folded until now.
@@ -30,6 +35,10 @@ under **Unreleased**.
   any step that does prompt still wait for the user.
 
 ### Fixed
+
+- Selecting text in a desk's window (to copy a line on a phone) was dropped
+  every few seconds by the sync rebuilding the window's sections; the rebuild
+  now waits until the selection is gone.
 
 - A desk's row the page had just written to (a read mark, an ack, an
   instruction, a permission answer) refused the bridge's write of that tick
