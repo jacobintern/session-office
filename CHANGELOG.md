@@ -7,6 +7,17 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+### Added
+
+- A desk that has waited on you for 30 minutes with nothing running goes to
+  sleep: its process ends (the tab closes), its row stays on the page as 休眠,
+  and an instruction from the page or a teammate's SendMessage wakes it: the
+  bridge resumes the same conversation in a new tab (`claude --resume`), so
+  nothing is handed over by hand. A lead sleeps only when no member of its
+  team is awake. A message sent to a sleeping desk is queued and handed to it
+  once it is up; a desk that fails to wake twice says so on its row. Tests:
+  install/test-sleep.mjs.
+
 ### Changed
 
 - The work list's groups (by status and by parent) all start folded, with

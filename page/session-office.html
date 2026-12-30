@@ -236,10 +236,11 @@
   .row.gone { opacity: .55; }
   .row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
-  .dot.working { background: var(--ok); } .dot.reporting { background: var(--wait); } .dot.idle, .dot.gone { background: var(--idle); }
+  .dot.working { background: var(--ok); } .dot.reporting { background: var(--wait); } .dot.idle, .dot.gone, .dot.sleeping { background: var(--idle); }
   .label { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
   .pill { flex: none; font-size: .72rem; font-weight: 600; letter-spacing: .04em; padding: 2px 8px; border-radius: 999px; color: var(--bg); }
-  .pill.working { background: var(--ok); } .pill.reporting { background: var(--wait); } .pill.idle, .pill.gone { background: var(--idle); }
+  .pill.working { background: var(--ok); } .pill.reporting { background: var(--wait); } .pill.idle, .pill.gone, .pill.sleeping { background: var(--idle); }
+  .row.sleeping .label, h3.sleeping { opacity: .7; }
   /* a model switch restarts the session: the pill spins until the new process reports in */
   .pill.switching { background: var(--wait); }
   .pill.switching::before { content: ''; display: inline-block; width: .6em; height: .6em; margin-right: 5px; vertical-align: -1px; border: 2px solid var(--bg); border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
@@ -502,7 +503,7 @@
   <aside class="side">
     <div class="roster" id="roster"></div>
     <div class="requests" id="requests"></div>
-  <p class="help" id="help">每個 session 由 <code>office</code> mod 自動把桌卡寫到本機，再由一個橋接視窗同步進來，所以要有橋接視窗開著才會更新。桌牌預設是那個 session 的第一句任務，在視窗裡打 <code>/office name 名字</code> 可以改。桌卡超過 2 分鐘沒更新會標成離線，30 分鐘後從辦公室移除。角色圖是 Session Office 內建的，或你用 <a href="https://pipoya.itch.io/pipoya-free-rpg-character-sprites-32x32">Pipoya</a> 素材包做的。</p>
+  <p class="help" id="help">每個 session 由 <code>office</code> mod 自動把桌卡寫到本機，再由一個橋接視窗同步進來，所以要有橋接視窗開著才會更新。桌牌預設是那個 session 的第一句任務，在視窗裡打 <code>/office name 名字</code> 可以改。桌卡超過 2 分鐘沒更新會標成離線，30 分鐘後從辦公室移除。等你超過 30 分鐘的桌子會休眠（程序結束、對話留著），送指令就會醒來接著做。角色圖是 Session Office 內建的，或你用 <a href="https://pipoya.itch.io/pipoya-free-rpg-character-sprites-32x32">Pipoya</a> 素材包做的。</p>
   </aside>
 
   <main class="main">
@@ -723,7 +724,7 @@
     zh: {
       sub: '每個 Claude Code session 一張桌子。做完一輪的同事會走到你桌前匯報；點他或泡泡看全文，回覆或按「收到」他就回座位。',
       online: '在線', waitingN: '待匯報', spawnBtn: '＋ 新開 session', langBtn: 'EN', langTitle: 'Switch to English',
-      help: '每個 session 由 <code>office</code> mod 自動把桌卡寫到本機，再由一個橋接視窗同步進來，所以要有橋接視窗開著才會更新。桌牌預設是那個 session 的第一句任務，在視窗裡打 <code>/office name 名字</code> 可以改。桌卡超過 2 分鐘沒更新會標成離線，30 分鐘後從辦公室移除。角色圖是 Session Office 內建的，或你用 <a href="https://pipoya.itch.io/pipoya-free-rpg-character-sprites-32x32">Pipoya</a> 素材包做的。',
+      help: '每個 session 由 <code>office</code> mod 自動把桌卡寫到本機，再由一個橋接視窗同步進來，所以要有橋接視窗開著才會更新。桌牌預設是那個 session 的第一句任務，在視窗裡打 <code>/office name 名字</code> 可以改。桌卡超過 2 分鐘沒更新會標成離線，30 分鐘後從辦公室移除。等你超過 30 分鐘的桌子會休眠（程序結束、對話留著），送指令就會醒來接著做。角色圖是 Session Office 內建的，或你用 <a href="https://pipoya.itch.io/pipoya-free-rpg-character-sprites-32x32">Pipoya</a> 素材包做的。',
       canvasAria: '辦公室平面圖，每張桌子是一個 session', more: '點開看全文、回覆', connecting: '正在連線資料庫…', close: '關閉',
       decide: '要你決定', decideRec: '全照建議', decidePickLeft: '第 {n} 題還沒選', decideOlder: '要你決定（{ago}問的，還沒回）', decideLeft: '要你決定（還沒回的題目）', decideN: '要你決定（{n} 件）',
       replyPh: '回覆或下一步…（Enter 送出，Shift+Enter 換行，截圖可直接貼上）', taskPh: '給它一個任務…（Enter 送出，Shift+Enter 換行，截圖可直接貼上）', send: '送出', sending: '傳送中…',
@@ -733,6 +734,7 @@
       workTitle: '工作清單', notSynced: '還沒同步', workWait: '等橋接同步工作清單：session 用 work 工具加卡，或在上面的輸入框加。',
       sAgo: '{n} 秒前', mAgo: '{n} 分鐘前', hAgo: '{n} 小時前', dAgo: '{n} 天前', sDur: '{n} 秒', mDur: '{n} 分鐘', hDur: '{n} 小時', dDur: '{n} 天', workingFor: '跑了 {d}', idleFor: '閒置 {d}',
       working: '工作中', reporting: '來匯報', idle: '閒置', gone: '離線', waitingYou: '等你處理', blocked: '卡住等你',
+      sleeping: '休眠', sleepGroup: '休眠（送指令就醒）', waking: '喚醒中…', sleepingFor: '休眠 {d}', sleepHint: '等你太久，程序先結束了；對話還在，送指令或有隊友找它就會接著做',
       goneEnded: '已正常結束（session 自己報了下線）', goneAll: '橋接也 {ago} 沒更新：多半是 Mac 睡著或橋接器停了，不是這個 session 的問題', goneLost: '沒有報下線就消失了（最後一次回報 {ago}：{act}）：可能是 terminal 視窗被關、session 當掉，或它所在的分頁被殺掉',
       noSummary: '（沒有摘要）', noReport: '（還沒有匯報過）', you: '你', week: '週',
       codexNone: '**Codex**\n\n還沒有用量資料（用過一次 Codex 後，橋接會在一分鐘內讀到）。', codexTitle: '**Codex 用量**',
@@ -782,7 +784,7 @@
     en: {
       sub: 'One desk per Claude Code session. When one finishes a turn it walks over to your desk to report; click it or its bubble for the full text, and reply or press “Got it” to send it back to its desk.',
       online: 'Online', waitingN: 'Reporting', spawnBtn: '+ New session', langBtn: '中', langTitle: '切換成中文',
-      help: 'Each session’s <code>office</code> mod writes its desk card to this machine, and one bridge session syncs the cards in, so the office only updates while the bridge is running. A desk is named after the session’s first task; type <code>/office name &lt;name&gt;</code> in it to rename. A card not updated for 2 minutes shows as offline, and leaves the office after 30. Characters: Session Office’s own, or made from <a href="https://pipoya.itch.io/pipoya-free-rpg-character-sprites-32x32">Pipoya</a>’s pack.',
+      help: 'Each session’s <code>office</code> mod writes its desk card to this machine, and one bridge session syncs the cards in, so the office only updates while the bridge is running. A desk is named after the session’s first task; type <code>/office name &lt;name&gt;</code> in it to rename. A card not updated for 2 minutes shows as offline, and leaves the office after 30. A desk that waited on you for 30 minutes goes to sleep (its process ends, the conversation is kept); an instruction wakes it. Characters: Session Office’s own, or made from <a href="https://pipoya.itch.io/pipoya-free-rpg-character-sprites-32x32">Pipoya</a>’s pack.',
       canvasAria: 'Office floor plan, one desk per session', more: 'Open for the full report and reply', connecting: 'Connecting to the database…', close: 'Close',
       decide: 'Decisions for you', decideRec: 'Take all recommended', decidePickLeft: 'Not picked yet: {n}', decideOlder: 'Decisions for you (asked {ago}, not answered yet)', decideLeft: 'Decisions for you (the ones not answered yet)', decideN: 'Decisions for you ({n})',
       replyPh: 'Reply or next step… (Enter to send, Shift+Enter for a new line, paste screenshots)', taskPh: 'Give it a task… (Enter to send, Shift+Enter for a new line, paste screenshots)', send: 'Send', sending: 'Sending…',
@@ -792,6 +794,7 @@
       workTitle: 'Work list', notSynced: 'Not synced yet', workWait: 'Waiting for the bridge to sync the work list: sessions add cards with the work tool, or type one in the box above.',
       sAgo: '{n}s ago', mAgo: '{n} min ago', hAgo: '{n} h ago', dAgo: '{n} d ago', sDur: '{n}s', mDur: '{n} min', hDur: '{n} h', dDur: '{n} d', workingFor: 'running {d}', idleFor: 'idle {d}',
       working: 'Working', reporting: 'Reporting', idle: 'Idle', gone: 'Offline', waitingYou: 'Waiting for you', blocked: 'Blocked on you',
+      sleeping: 'Asleep', sleepGroup: 'Asleep (an instruction wakes it)', waking: 'Waking…', sleepingFor: 'asleep {d}', sleepHint: 'It waited on you long enough that its process ended; the conversation is kept, and an instruction or a teammate wakes it',
       goneEnded: 'Ended normally (the session reported it was leaving)', goneAll: 'The bridge has not updated for {ago} either: most likely the Mac is asleep or the bridge stopped, not this session', goneLost: 'Vanished without signing off (last report {ago}: {act}): the terminal window was closed, the session crashed, or its tab was killed',
       noSummary: '(no summary)', noReport: '(no report yet)', you: 'You', week: 'wk',
       codexNone: '**Codex**\n\nNo usage yet (after your next Codex call the bridge picks it up within a minute).', codexTitle: '**Codex usage**',
@@ -938,6 +941,9 @@
   // restarting under a new model: its own look, neither working nor idle. The pick counts from the moment it is sent, before the mod has taken it.
   const switchingOf = d => { if (d.switching && now() - d.switching.at < 120000) return d.switching; const m = /^\/office model (\S+)/.exec(d.instruction || ''); return m && isPending(d) ? { to: m[1], at: d.instructionAt } : null; };
   const isSwitching = d => !!switchingOf(d);
+  // asleep: its process ended after waiting long; the bridge keeps its row and wakes it on an instruction (isPending then)
+  const isSleeping = d => d.state === 'sleeping' && liveness(d) === 'live';
+  const isWaking = d => isSleeping(d) && (!!d.waking || isPending(d));
   // the project a desk belongs to; a ticket rolls up to its parent when the Jira feed knows one
   // projects belong to teams: a desk working alone has none (no project line, board, colour or overview)
   const projectOf = d => d.role && d.project ? { name: d.projectRoot || d.project, by: d.projectRoot && d.projectRoot !== d.project ? 'parent' : (d.projectBy || 'repo') } : null;
@@ -948,7 +954,7 @@
   // a reply the session has not started yet counts as work from when it was sent, not from the state before it
   const workingSince = d => d.state !== 'working' && isPending(d) ? d.instructionAt : d.stateAt;
   const effState = d => liveness(d) !== 'live' ? 'idle' : isSwitching(d) ? 'idle' : isWaiting(d) ? 'reporting' : (d.state === 'working' || isPending(d) || permSent(d) ? 'working' : 'idle');
-  const STATE_TEXT = { working: tt('working'), reporting: tt('reporting'), idle: tt('idle') };
+  const STATE_TEXT = { working: tt('working'), reporting: tt('reporting'), idle: tt('idle'), sleeping: tt('sleeping') };
 
   // ---- layout -------------------------------------------------------------
   // Benches are fixed furniture: bench 0 sits right of your office on the same
@@ -1609,7 +1615,7 @@
     const dir = a.walking ? (a.dir || 'down') : a.atBoss ? (a.queue === 0 && onSpot ? 'up' : 'left') : (a.slot.face || 'down');
     drawSprite(charOf(id), dir, col, x, y + 12);
     const pr = projectOf(d), openPr = hoverId || modalId ? projectOf(desks.get(hoverId || modalId)) : null;
-    nameTag(x, y - 56, (st === 'working' && d.bg?.n ? '⏳ ' : isLater(d) ? '📌 ' : st === 'idle' && unreadOf(d).length ? '📨 ' : '') + (d.title || d.label || ''), faded ? css('--idle') : isLost(d) ? LOST_RED : isSwitching(d) ? css('--wait') : st === 'working' ? css('--ok') : st === 'reporting' ? css('--wait') : css('--idle'),
+    nameTag(x, y - 56, (isSleeping(d) ? '💤 ' : st === 'working' && d.bg?.n ? '⏳ ' : isLater(d) ? '📌 ' : st === 'idle' && unreadOf(d).length ? '📨 ' : '') + (d.title || d.label || ''), faded ? css('--idle') : isLost(d) ? LOST_RED : isSwitching(d) ? css('--wait') : st === 'working' ? css('--ok') : st === 'reporting' ? css('--wait') : css('--idle'),
       pr && !faded ? projectColor(pr.name) : null, pr && openPr && openPr.name === pr.name ? projectColor(pr.name) : null);
     // health = context window still free
     if (d.ctx && typeof d.ctx.percent === 'number' && !faded) hpBar(x, y - 56 - 22 - 9, 40, 1 - d.ctx.percent / 100);
@@ -2027,21 +2033,21 @@
   }
   function renderRoster(L) {
     const live = L.list.filter(d => liveness(d) === 'live');
-    const groups = { waiting: [], switching: [], working: [], idle: [], gone: [] };
+    const groups = { waiting: [], switching: [], working: [], idle: [], sleeping: [], gone: [] };
     for (const d of L.list) {
       const st = effState(d);
-      groups[liveness(d) !== 'live' ? 'gone' : isSwitching(d) ? 'switching' : (isWaiting(d) || (d.blocked && !permSent(d))) ? 'waiting' : st === 'working' ? 'working' : 'idle'].push(d);
+      groups[liveness(d) !== 'live' ? 'gone' : isSwitching(d) ? 'switching' : isSleeping(d) ? 'sleeping' : (isWaiting(d) || (d.blocked && !permSent(d))) ? 'waiting' : st === 'working' ? 'working' : 'idle'].push(d);
     }
     groups.waiting.sort((a, b) => (a.reportedAt || 0) - (b.reportedAt || 0));
-    const titles = { waiting: tt('waitingYou'), switching: tt('switchGroup'), working: tt('working'), idle: tt('idle'), gone: tt('gone') };
+    const titles = { waiting: tt('waitingYou'), switching: tt('switchGroup'), working: tt('working'), idle: tt('idle'), sleeping: tt('sleepGroup'), gone: tt('gone') };
     // two live sessions with one name cannot be told apart when messaging by name
     const nameKey = d => (d.title || '').trim().toLowerCase();
     const counts = new Map();
     for (const d of live) if (nameKey(d)) counts.set(nameKey(d), (counts.get(nameKey(d)) || 0) + 1);
     dupNames = new Set([...counts].filter(([, n]) => n > 1).map(([k]) => k));
     const parts = [];
-    for (const key of ['waiting', 'switching', 'working', 'idle', 'gone']) {
-      if ((key === 'gone' || key === 'switching') && !groups[key].length) continue;
+    for (const key of ['waiting', 'switching', 'working', 'idle', 'sleeping', 'gone']) {
+      if ((key === 'gone' || key === 'switching' || key === 'sleeping') && !groups[key].length) continue;
       const h3 = document.createElement('h3'); h3.className = key;
       h3.innerHTML = '<span></span><span class="n"></span>'; h3.firstChild.textContent = titles[key]; h3.lastChild.textContent = groups[key].length;
       parts.push(h3);
@@ -2061,8 +2067,8 @@
         // waiting: how long the report has sat there; working / idle: how long in that state (older mods
         // have no stateAt, so their rows fall back to the card's last update)
         el.querySelector('.meta').textContent = (d.seat ? tt('seatN', { n: d.seat }) : '')
-          + (key === 'waiting' ? ago(d.reportedAt || d.seenAt) : key === 'working' && d.stateAt ? tt('workingFor', { d: dur(workingSince(d)) }) : key === 'idle' && d.stateAt ? tt('idleFor', { d: dur(d.stateAt) }) : ago(d.seenAt));
-        el.title = d.blocked ? tt('blocked') : key === 'waiting' ? tt('reporting') : titles[key];
+          + (key === 'sleeping' ? (isWaking(d) ? tt('waking') : tt('sleepingFor', { d: dur(d.sleptAt || d.stateAt || d.seenAt) })) : key === 'waiting' ? ago(d.reportedAt || d.seenAt) : key === 'working' && d.stateAt ? tt('workingFor', { d: dur(workingSince(d)) }) : key === 'idle' && d.stateAt ? tt('idleFor', { d: dur(d.stateAt) }) : ago(d.seenAt));
+        el.title = key === 'sleeping' ? tt('sleepHint') : d.blocked ? tt('blocked') : key === 'waiting' ? tt('reporting') : titles[key];
         el.addEventListener('click', () => openModal(d.id));
         el.addEventListener('mouseenter', () => { hoverId = d.id; });
         el.addEventListener('mouseleave', () => { if (hoverId === d.id) hoverId = null; });
@@ -2121,7 +2127,7 @@
     if (npcs.childElementCount) parts.push(npcs);
     const titles = { waiting: tt('waitingYou'), working: tt('working'), idle: tt('idle') };
     const stripe = d => { const pr = projectOf(d); return pr ? projectColor(pr.name) : ''; };
-    const meta = (d, key) => (d.seat ? tt('seatN', { n: d.seat }) : '') + (key === 'waiting' ? ago(d.reportedAt || d.seenAt) : key === 'working' && d.stateAt ? tt('workingFor', { d: dur(workingSince(d)) }) : key === 'idle' && d.stateAt ? tt('idleFor', { d: dur(d.stateAt) }) : ago(d.seenAt));
+    const meta = (d, key) => (d.seat ? tt('seatN', { n: d.seat }) : '') + (isSleeping(d) ? (isWaking(d) ? tt('waking') : tt('sleepingFor', { d: dur(d.sleptAt || d.stateAt || d.seenAt) })) : key === 'waiting' ? ago(d.reportedAt || d.seenAt) : key === 'working' && d.stateAt ? tt('workingFor', { d: dur(workingSince(d)) }) : key === 'idle' && d.stateAt ? tt('idleFor', { d: dur(d.stateAt) }) : ago(d.seenAt));
     for (const key of ['waiting', 'working', 'idle']) {
       if (!groups[key].length && key !== 'waiting') continue;
       const sec = document.createElement('section'); sec.className = 'pgroup ' + key;
@@ -2562,10 +2568,11 @@
     copyBtn.textContent = tt('copyName'); copyBtn.title = tt('copyNameHint');
     const dupEl = document.getElementById('m-dup'); dupEl.hidden = lv !== 'live' || !dupNames.has((d.title || '').trim().toLowerCase());
     dupEl.textContent = tt('dupName'); dupEl.title = tt('dupHint');
-    const dot = document.getElementById('m-dot'); dot.className = 'dot ' + (lv === 'live' ? st : 'gone');
+    const dot = document.getElementById('m-dot'); dot.className = 'dot ' + (lv === 'live' ? (isSleeping(d) ? 'sleeping' : st) : 'gone');
     const sw = switchingOf(d);
-    const pill = document.getElementById('m-pill'); pill.className = 'pill ' + (sw ? 'switching' : lv === 'live' ? st : 'gone');
-    pill.textContent = sw ? tt('modelSwitching', { m: modelName((MODELS.find(([a]) => a === sw.to) || [])[1] || sw.to) }) : lv === 'live' ? (d.blocked ? tt('blocked') : st === 'working' && d.bg?.n ? tt('bgWait') : STATE_TEXT[st]) : tt('gone');
+    const pill = document.getElementById('m-pill'); pill.className = 'pill ' + (sw ? 'switching' : lv === 'live' ? (isSleeping(d) ? 'sleeping' : st) : 'gone');
+    pill.textContent = sw ? tt('modelSwitching', { m: modelName((MODELS.find(([a]) => a === sw.to) || [])[1] || sw.to) }) : lv === 'live' ? (isSleeping(d) ? (isWaking(d) ? tt('waking') : tt('sleeping')) : d.blocked ? tt('blocked') : st === 'working' && d.bg?.n ? tt('bgWait') : STATE_TEXT[st]) : tt('gone');
+    pill.title = isSleeping(d) ? tt('sleepHint') : '';
     const blockedEl = document.getElementById('m-blocked'); blockedEl.hidden = !d.blocked;
     blockedEl.textContent = d.blocked === 'question'
       ? (Array.isArray(d.ask) && d.ask.length ? tt('askOpts') : tt('askOld'))
@@ -4093,7 +4100,7 @@
   closeOnBackdrop(eventsq, closeEvents);
   document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !eventsq.hidden) closeEvents(); });
   eFilter.addEventListener('change', () => renderEvents());
-  const EV_STATE = { working: 'working', reporting: 'reporting', idle: 'idle', gone: 'gone' };
+  const EV_STATE = { working: 'working', reporting: 'reporting', idle: 'idle', sleeping: 'sleeping', gone: 'gone' };
   function eventText(e) {
     const st = v => EV_STATE[v] ? tt(EV_STATE[v]) : String(v ?? tt('evNone'));
     const by = { manual: tt('projectByManual'), ticket: tt('projectByTicket'), title: tt('projectByTitle'), repo: tt('projectByRepo') };

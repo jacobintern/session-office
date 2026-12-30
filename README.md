@@ -37,6 +37,13 @@ session ─(office mod)→ ~/.claude/office/desks/<id>.json
   instruction on, answer a permission dialog) without asking who wrote it:
   **anyone who can write to the page's data can run work on your Mac**, so
   never give anyone else write access to the page.
+- **Sleep** — a desk that has waited on you for 30 minutes with nothing running
+  goes to sleep: its process ends and its tab closes, while its row stays on
+  the page as 休眠 with the conversation kept. An instruction from the page or a
+  teammate's SendMessage wakes it: the bridge resumes the same conversation in
+  a new tab (`claude --resume <id>`), so nothing is handed over by hand. A lead
+  sleeps only when none of its members is awake; a message to a sleeping desk is
+  queued and handed to it once it is up.
 - **page/** — the artifact page itself.
 - **install/** — the watchdog that keeps the bridge running, its LaunchAgent, and
   `office-hook.sh`: two hooks the installer adds to `~/.claude/settings.json`
@@ -264,6 +271,7 @@ The page's Settings (⚙) writes the optional features here for you; you can sti
 | `analyst` | `false` hides the usage analyst |
 | `city` | `{ "lat", "lng" }` for sunrise and sunset outside the window |
 | `newSessionDirs` | folders offered when opening a new session from the page |
+| `sleepAfterMin` | minutes a desk waits on you before it sleeps (default 30); `0` turns sleeping off |
 | `language` | `"zh-TW"` (default) or `"en"`: the language sessions reply in, and their headings (`## 要你決定` / `## Decisions for you`), until someone presses the page's 中 / EN switch. From then on the switch decides, for every desk. The page itself follows the browser's language until the switch is pressed |
 
 Only `jira.site`, `codex`, `tutor`, `analyst`, `city` and `newSessionDirs` reach the page (as
