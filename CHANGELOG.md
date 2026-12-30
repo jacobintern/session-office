@@ -39,9 +39,11 @@ under **Unreleased**.
 - A permission answered on the page that Claude Code did not take (the
   terminal dialog stayed open) left the desk as 權限已處理 for a day, with the
   page's instructions queued behind it. Now, 30 seconds after the page's
-  answer with the call still not settled, the request goes back on the desk
-  for the terminal only (no 允許／拒絕 on the page), with the reason, until
-  the call settles. Tests: install/test-perm-handled.mjs.
+  answer with the call still not settled, the desk's tmux pane is looked at:
+  if the dialog is still on the screen, the request goes back on the desk for
+  the terminal only (no 允許／拒絕 on the page), with the reason, until the
+  call settles; a call that is simply running long is left alone. Without a
+  tmux pane the time alone decides. Tests: install/test-perm-handled.mjs.
 - Selecting text in a desk's window (to copy a line on a phone) was dropped
   every few seconds by the sync rebuilding the window's sections; the rebuild
   now waits until the selection is gone.

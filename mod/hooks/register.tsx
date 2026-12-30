@@ -589,11 +589,21 @@ function permHandled(d: Pick<Desk, 'report' | 'history'>): Partial<Desk> {
 // (2026-12-29, an answer 9 minutes 56 seconds in). So once the page has answered, the call has this long to settle;
 // after that the request goes back on the desk, for the terminal only (no 允許／拒絕 on the page), until it settles.
 const PERM_TAKE_MS = 30_000
-function permUnsettled(d: Pick<Desk, 'blocked' | 'permAnswered' | 'history'>, settled: number, fileAt: number | null, what: string, nowMs: number): Partial<Desk> | null {
+// A call that runs long after 允許 (a test run, a build) is not a dialog left open, and the mod cannot tell the two apart
+// by time: on a tmux desk the screen says. The permission dialog asks "Do you want to proceed?" (or "...make this
+// edit", "...create") with a numbered Yes / No; only the last lines count, an earlier dialog in the scrollback is over.
+const DIALOG_LINES = 40
+function dialogOnScreen(screen: string): boolean {
+  const tail = screen.split('\n').slice(-DIALOG_LINES).join('\n')
+  return /Do you want to/.test(tail) && /(?:^|\s)\d\.\s+Yes\b/.test(tail) && /(?:^|\s)\d\.\s+No\b/.test(tail)
+}
+// `onScreen`: whether the desk's tmux pane still shows the dialog; null when there is no tmux pane to look at (the time alone decides)
+function permUnsettled(d: Pick<Desk, 'blocked' | 'permAnswered' | 'history'>, settled: number, fileAt: number | null, what: string, nowMs: number, onScreen: boolean | null = null): Partial<Desk> | null {
   const a = d.permAnswered
   if (!a || d.blocked) return null
   if (a.at <= settled || fileAt !== a.at) return { permAnswered: null }   // settled, or the hook asks anew: nothing to raise
   if (nowMs - a.when < PERM_TAKE_MS) return null
+  if (onScreen === false) return null                                     // the call is running: looked at again next round
   return { state: 'reporting', activity: '等你確認權限', blocked: 'permission', perm: { at: a.at, sid: '', terminal: true }, permAnswered: null, reportedAt: nowMs,
     report: `### 等你確認權限\n\n${what}\n\n_頁面的回答沒生效：它的 terminal 對話框還開著，請到它的 terminal 分頁回答。_` }
 }
@@ -621,7 +631,14 @@ async function checkPermission($: EngineInterface) {
         if (typeof req.at === 'number') fileAt = req.at
         what = describe({ tool: req.event?.tool_name ?? '', ...(req.event?.tool_input ?? {}) }) + permDetail(req.event?.tool_input)
       } catch { /* gone: raised anew by nothing */ }
-      const p = permUnsettled(me, settled, fileAt, what, Date.now())
+      let onScreen: boolean | null = null
+      if (fileAt === me.permAnswered.at && Date.now() - me.permAnswered.when >= PERM_TAKE_MS && typeof me.tty === 'string' && me.tty.startsWith('tmux:')) {
+        try {
+          const ran = await $.process.run(['tmux', 'capture-pane', '-p', '-t', me.tty.slice(5)], { timeoutMs: 5000 })
+          if (ran.exitCode === 0) onScreen = dialogOnScreen(ran.stdout)
+        } catch { /* no tmux here: the time decides */ }
+      }
+      const p = permUnsettled(me, settled, fileAt, what, Date.now(), onScreen)
       if (p) { if (p.blocked) logEvent($, 'perm-unsettled', { at: me.permAnswered.at }); patch($, { ...p, ...(p.perm ? { perm: { ...p.perm, sid } } : {}) }) }
     }
     // Only a settled call ends the wait. After 10 minutes the settings hook stops waiting
