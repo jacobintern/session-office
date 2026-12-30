@@ -10,8 +10,8 @@ import { fileURLToPath } from 'node:url'
 const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'mod', 'hooks', 'register.tsx'), 'utf8')
 const cut = (start, end) => { const a = src.indexOf(start), b = src.indexOf(end, a); if (a < 0 || b < 0) throw new Error(`not found: ${start}`); return src.slice(a, b) }
 const dir = mkdtempSync(join(tmpdir(), 'perm-handled-'))
-writeFileSync(join(dir, 'm.mts'), `type Desk = any\n${cut('const PERM_REPORT_RE', 'async function checkPermission')}\nexport { permHandled }\n`)
-const { permHandled } = await import(join(dir, 'm.mts'))
+writeFileSync(join(dir, 'm.mts'), `type Desk = any\n${cut('const PERM_REPORT_RE', 'async function checkPermission')}\nexport { permHandled, permUnsettled, PERM_TAKE_MS }\n`)
+const { permHandled, permUnsettled, PERM_TAKE_MS } = await import(join(dir, 'm.mts'))
 
 let failures = 0
 const ok = (name, cond, got = '') => { console.log(`${cond ? 'PASS' : 'FAIL'} ${name}${cond ? '' : `  (got ${got})`}`); if (!cond) failures++ }
@@ -30,5 +30,21 @@ const history = [{ at: 1, task: 'a', report: '舊的匯報' }, { at: 2, task: 'b
 {
   const p = permHandled({ report: '這輪的匯報', history })
   ok('匯報不是權限通知：不動匯報', !('report' in p) && !('reportedAt' in p), JSON.stringify(p))
+}
+
+// the page answered, and the call did not settle: the request goes back on the desk, for the terminal only
+{
+  const at = 1000, d = { blocked: null, permAnswered: { at, when: 5000 }, history }
+  ok('回答後還沒到 30 秒：不動', permUnsettled(d, 0, at, 'Bash：rm x', 5000 + PERM_TAKE_MS - 1) === null)
+  const p = permUnsettled(d, 0, at, 'Bash：rm x', 5000 + PERM_TAKE_MS)
+  ok('30 秒沒結束：改回等你確認權限、只在 terminal 回答', p && p.blocked === 'permission' && p.perm.terminal === true && p.perm.at === at && p.permAnswered === null && p.state === 'reporting', JSON.stringify(p))
+  ok('通知寫明頁面的回答沒生效', p && /^### 等你確認權限\n\nBash：rm x\n/.test(p.report) && p.report.includes('頁面的回答沒生效'), JSON.stringify(p && p.report))
+  const s = permUnsettled(d, at, at, 'Bash：rm x', 5000 + PERM_TAKE_MS)
+  ok('呼叫已結束：只清掉記號', s && s.permAnswered === null && !('blocked' in s), JSON.stringify(s))
+  const n = permUnsettled(d, 0, at + 7, 'Bash：rm x', 5000 + PERM_TAKE_MS)
+  ok('hook 已換成新的請求：只清掉記號', n && n.permAnswered === null && !('blocked' in n), JSON.stringify(n))
+  ok('桌卡已經在等別的：不動', permUnsettled({ ...d, blocked: 'question' }, 0, at, '', 9e9) === null)
+  ok('沒有頁面回答過：不動', permUnsettled({ blocked: null, permAnswered: null, history }, 0, at, '', 9e9) === null)
+  ok('permHandled 清掉記號', permHandled({ report: notice, history }).permAnswered === null)
 }
 process.exit(failures)

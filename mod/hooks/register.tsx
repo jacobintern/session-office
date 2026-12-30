@@ -111,7 +111,10 @@ type Desk = {
   /** Whether the last page instruction (`at` = its `instructionAt`) reached the conversation: `sent` until its turn starts. */
   delivery?: { at: number; state: 'sent' | 'retried' | 'delivered' | 'failed'; reason?: string } | null
   /** The pending permission request (its settings hook's start, and the session id it runs under), so the page can answer it. */
-  perm?: { at: number; sid: string; always?: boolean } | null
+  perm?: { at: number; sid: string; always?: boolean; terminal?: boolean } | null
+  /** The page answered the permission request at `at` (`when`: the moment the desk went back to work): cleared once the call
+   *  settles, and if it does not within PERM_TAKE_MS the request is raised again, for the terminal only. */
+  permAnswered?: { at: number; when: number } | null
   /** The slash command from the page whose terminal dialog nobody has answered (`/model`, …). */
   dialog?: string | null
   /** A model switch from the page in progress: the session restarts under the same id with `to` as its model. */
@@ -576,10 +579,23 @@ const PERM_WAIT_MS = 11 * 60_000 // the settings hook gives up on the page after
 // 允許 (2026-12-29: a desk still showed it minutes after 永遠允許 was pressed on the page and went through); the last real report comes back, as when stale.
 const PERM_REPORT_RE = /^###\s*等你確認權限/
 function permHandled(d: Pick<Desk, 'report' | 'history'>): Partial<Desk> {
-  const back: Partial<Desk> = { state: 'working', activity: '權限已處理，繼續', blocked: null, perm: null }
+  const back: Partial<Desk> = { state: 'working', activity: '權限已處理，繼續', blocked: null, perm: null, permAnswered: null }
   if (!PERM_REPORT_RE.test(d.report ?? '')) return back
   const last = d.history?.at(-1)
   return { ...back, report: last?.report ?? '', reportedAt: last?.at ?? null }
+}
+// The page's answer went through the settings hook, but Claude Code did not always take it: the dialog stayed open in
+// the terminal, the call never settled, and the desk said 權限已處理 for a day while the page's instructions queued
+// (2026-12-29, an answer 9 minutes 56 seconds in). So once the page has answered, the call has this long to settle;
+// after that the request goes back on the desk, for the terminal only (no 允許／拒絕 on the page), until it settles.
+const PERM_TAKE_MS = 30_000
+function permUnsettled(d: Pick<Desk, 'blocked' | 'permAnswered' | 'history'>, settled: number, fileAt: number | null, what: string, nowMs: number): Partial<Desk> | null {
+  const a = d.permAnswered
+  if (!a || d.blocked) return null
+  if (a.at <= settled || fileAt !== a.at) return { permAnswered: null }   // settled, or the hook asks anew: nothing to raise
+  if (nowMs - a.when < PERM_TAKE_MS) return null
+  return { state: 'reporting', activity: '等你確認權限', blocked: 'permission', perm: { at: a.at, sid: '', terminal: true }, permAnswered: null, reportedAt: nowMs,
+    report: `### 等你確認權限\n\n${what}\n\n_頁面的回答沒生效：它的 terminal 對話框還開著，請到它的 terminal 分頁回答。_` }
 }
 async function checkPermission($: EngineInterface) {
   if (!me) return
@@ -595,8 +611,18 @@ async function checkPermission($: EngineInterface) {
     // answered on the page: back to its desk to work, and it reports when the turn is done
     let answered = 0
     try { answered = Number(await $.fs.read(`${hookDir()}/answered-${sid}`)) || 0 } catch { /* none yet */ }
-    if (me.blocked === 'permission' && me.perm && answered >= me.perm.at && !over(me.perm.at)) {
-      patch($, permHandled(me))
+    if (me.blocked === 'permission' && me.perm && !me.perm.terminal && answered >= me.perm.at && !over(me.perm.at)) {
+      patch($, { ...permHandled(me), permAnswered: { at: me.perm.at, when: Date.now() } })
+    }
+    if (me.permAnswered && !me.blocked) {
+      let fileAt: number | null = null, what = ''
+      try {
+        const req = JSON.parse(await $.fs.read(path)) as { at?: number; event?: { tool_name?: string; tool_input?: Record<string, unknown> } }
+        if (typeof req.at === 'number') fileAt = req.at
+        what = describe({ tool: req.event?.tool_name ?? '', ...(req.event?.tool_input ?? {}) }) + permDetail(req.event?.tool_input)
+      } catch { /* gone: raised anew by nothing */ }
+      const p = permUnsettled(me, settled, fileAt, what, Date.now())
+      if (p) { if (p.blocked) logEvent($, 'perm-unsettled', { at: me.permAnswered.at }); patch($, { ...p, ...(p.perm ? { perm: { ...p.perm, sid } } : {}) }) }
     }
     // Only a settled call ends the wait. After 10 minutes the settings hook stops waiting
     // for the page, but the dialog stays open in the terminal, so the desk still says so
