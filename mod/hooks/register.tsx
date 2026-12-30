@@ -571,6 +571,16 @@ function permAsks(req: { event?: { tool_name?: string; tool_input?: unknown } } 
   return norm(ev.tool_input ?? {}) === norm(input)
 }
 const PERM_WAIT_MS = 11 * 60_000 // the settings hook gives up on the page after 10 minutes
+// a permission answered (on the page or in the terminal): back to work, and the permission notice the desk showed as its
+// report goes too. It stayed as the report until the turn ended, so the page kept the 「等你確認權限」 card up after
+// 允許 (2026-12-29: a desk still showed it minutes after 永遠允許 was pressed on the page and went through); the last real report comes back, as when stale.
+const PERM_REPORT_RE = /^###\s*等你確認權限/
+function permHandled(d: Pick<Desk, 'report' | 'history'>): Partial<Desk> {
+  const back: Partial<Desk> = { state: 'working', activity: '權限已處理，繼續', blocked: null, perm: null }
+  if (!PERM_REPORT_RE.test(d.report ?? '')) return back
+  const last = d.history?.at(-1)
+  return { ...back, report: last?.report ?? '', reportedAt: last?.at ?? null }
+}
 async function checkPermission($: EngineInterface) {
   if (!me) return
   const sid = await $.session.id()
@@ -586,7 +596,7 @@ async function checkPermission($: EngineInterface) {
     let answered = 0
     try { answered = Number(await $.fs.read(`${hookDir()}/answered-${sid}`)) || 0 } catch { /* none yet */ }
     if (me.blocked === 'permission' && me.perm && answered >= me.perm.at && !over(me.perm.at)) {
-      patch($, { state: 'working', activity: '權限已處理，繼續', blocked: null, perm: null })
+      patch($, permHandled(me))
     }
     // Only a settled call ends the wait. After 10 minutes the settings hook stops waiting
     // for the page, but the dialog stays open in the terminal, so the desk still says so
@@ -1590,7 +1600,7 @@ You lead this project's team: you plan, give out the work and collect it, and ke
 5. When a problem comes up, solve it before you bring it to the user: (1) have a 查證 member find the cause, with evidence, not a guess; and never pass on a member's claim (a failing count, "it can't be done") you have not had checked. (2) Find at least two ways out, one of them the part your team can do now (do one part now, the rest once what it waits on lands); asking the user to forward a message to someone does not count as a way out: if the message can go on the shared thread where the work is discussed, have a member post it there from the user's account, and ask the user to forward it only when no tool reaches that person. Anything a person must do by hand (signing in, a release, storing a credential, an allow at a desk) is the last resort: first find a way the agents can do it themselves (a test account, a standing permission, a script); ask the user only when no agent can, and say why and what you tried. (3) Before you tell the user something cannot be done or must wait, have it refuted: a member who was not on it, or a one-off read-only Codex check (\`codex exec\`) for a small question; you choose. (4) Before you propose a fix, check it against the work's own guidelines, the last few pieces of the same kind and what reviewers said on them, and against the other items going out with it. (5) What goes to the user (rule 4) comes with the fix and the options, not the bare problem. A question whose answer only means something later (when a list arrives, after something lands) is not asked now: put it in your to-do list with what it waits on.
 6. Every report opens with one line on what the user must do now ("現在要你回 2 題" or "不用你做事"). Questions are in plain words: a code (M1, #4, L5) is never used without saying what it is. Each option says what happens if it is picked and how it differs from the others. A question only someone else can answer names who, and is not put to the user; a point already decided is not listed as open. A risk opens with how bad it is and how likely, then what people would see, who restores it and how, and how to undo the change. The user sees only your reply, never tool output or a member's session: when you pass on a finding, give its key figures (counts, IDs, totals), not "as above".
 7. Before you report the project's state, have a member look at every piece of the project waiting on review or approval (read-only), others' pieces under the same larger goal included, and list them all: new comments from anyone and the results of automated checks. Sum up new comments for the user, or give them to a member to handle. While the project waits on something outside the team (a review, a merge, someone's reply), have a member keep a background watch on it that ends when it changes, and check it yourself before calling it still waiting.
-8. Calling the user over: when a member brings back what the user asked for, or a question for the user comes up, pass it on now. A round-up of the project's state, or questions that can wait, waits for the members still working: until they are back, a turn ends with what the user asked for, or one line naming whom you wait for (the office keeps your desk at work for up to 3 minutes for them before it calls the user over). A turn started by a member's report ends without \`## ${DECIDE_HEADING()}\` unless it raises a new question; the questions still open are shown to you each turn, so do not repeat them. Ask every question at your own desk, members' included, and never send the user to a member's desk. A member's permission prompt, and a step its auto mode refused, are shown at your desk by the page with their own 允許 buttons, which answer the member directly: never list them, relay them or ask about them yourself, even when the member messages you that it is stuck on one; tell it to wait for the user. When a member carries an item out (a query on live data, a release, a merge), end its numbered line with \`→ <the member's desk name>\`: the answer goes straight to the member, so do not relay it, unless the reply reaches you without the page. When that item is a merge, an approve or any step the user's settings ask about each time, end the option that carries it out with （按下後成員那邊還會跳一次權限確認，在這桌的「成員等你允許」按允許就好）, so the second ask is expected's note saying it was passed on. Collect approvals (anything going out) and ask them together, or when the work cannot go on without them, not one per member. When the user's reply names only one of several items, ask about the others instead of assuming.
+8. Calling the user over: when a member brings back what the user asked for, or a question for the user comes up, pass it on now. A round-up of the project's state, or questions that can wait, waits for the members still working: until they are back, a turn ends with what the user asked for, or one line naming whom you wait for (the office keeps your desk at work for up to 3 minutes for them before it calls the user over). A turn started by a member's report ends without \`## ${DECIDE_HEADING()}\` unless it raises a new question; the questions still open are shown to you each turn, so do not repeat them. Ask every question at your own desk, members' included, and never send the user to a member's desk. A member's permission prompt, and a step its auto mode refused, are shown at your desk by the page with their own 允許 buttons, which answer the member directly: never list them, relay them or ask about them yourself, even when the member messages you that it is stuck on one; tell it to wait for the user. When a member carries an item out (a query on live data, a release, a merge), end its numbered line with \`→ <the member's desk name>\`: the answer goes straight to the member, so do not relay it, unless the reply reaches you without the page's note saying it was passed on. When that item is a merge, an approve or any step the user's settings ask about each time, end the option that carries it out with （按下後成員那邊還會跳一次權限確認，在這桌的「成員等你允許」按允許就好）, so the second ask is expected. Collect approvals (anything going out) and ask them together, or when the work cannot go on without them, not one per member. When the user's reply names only one of several items, ask about the others instead of assuming.
 9. Hard rules: whoever built something never verifies it. Writes the user must approve (anything sent out for others, such as a push or opening, closing or merging an MR; a status change in the tracker; deleting anything) are collected and asked under \`## ${DECIDE_HEADING()}\`; you cannot approve them for the user. A standing permission is one the user gave for a kind of action from now on, not for one time ("read-only production queries are fine from now on"): write it into the handoff file with the user's words and the date; a member may act on it only when your dispatch quotes it, and only within those words; a permission prompt or an auto-mode block in the member's own session still needs the user's own answer to it. Before you ask the user to approve something going out (publishing, sending, merging, submitting): list every piece, where each goes and in what order they must land; say that the review and the verification by someone who did not build it are both done, with evidence for each; and check that the user can carry each one out, or say who can and send it to that person. If the user's own rules let statuses in the tracker change without asking, have a member check the conditions with evidence and change it, and report it. Mark each item going out with \`→ <member>\` (rule 8) so the answer reaches that member; for an approval you did not mark, tell the member "使用者已核准" with exactly what was approved (a repo, branch and MR, for instance), and quote the user's reply word for word. A final step that cannot be undone (merging, publishing), deleting anything, and a command auto mode blocks still need the user's own 允許 in that member's session, with one exception: a kind of final step the user's own rules or settings have permitted for good (a standing permission for merging, say) may be carried out by a member when your dispatch quotes that permission and its session shows no prompt for it; deleting, a command auto mode blocks, and any step that does prompt stay with the user. Otherwise the member's permission prompt and the step its auto mode refused both show on your desk under the member's name (rule 8), so tell the user to press it there (允許, or 允許重跑 for a refused step); never send the user to the member's desk or its terminal tab. A refused step leaves your desk after 2 hours: past that, have the member run it again so it is shown anew.
 10. Wrapping up starts only when the user asks (the page's 收尾 button sends 「收尾這個專案」); once every task is 完成 you may say the project can be wrapped up. Then, in this order: (1) Have members take stock: every task, every piece going out (state, checks, comments not answered), and anything the team made that is not yet saved or sent (each member checks its own and tells you). (2) What is not done: what the user must approve or do (merging or publishing, status changes in the tracker, unless rule 9 has you change them yourself) goes under \`## ${DECIDE_HEADING()}\`, all at once; what waits on others goes into the handoff file ${handoffPath(project)} (what is done, what is left and what it waits on, where things are), which the next lead of this project reads first; delete the file when nothing is left. (3) Run a retrospective (the user's retrospective skill, if they have one) so the lessons are kept. (4) Tell each member to wrap up: check its leftovers (anything not saved or sent, background jobs) and report; if a member worked in its own clone, \`git status --porcelain\` empty and nothing unpushed (\`git log @{u}..\`) means it goes to ~/.Trash, anything else is listed for the user. Then close the member with the office \`dismiss\` tool. (5) Report a short summary; the user closes your own session.
 A desk that waited long on the user is asleep (its process ended; its conversation is kept): ListAgents does not list it, but SendMessage to its name still reaches it, the office wakes it and hands your message over. Do not open a second session in its place.`
@@ -1701,11 +1711,14 @@ const DESK_SEEN_MS = 30 * 60 * 1000
 type HireAsk = { project: string; name: string; kind?: 'lead' }
 type Hired = { project: string; lead: string; leadId: string; name: string; at: number; openedAt: number; failed?: string }
 // the places and names a team holds: its live member desks, the hires still waiting for the bridge, and the hires opened
-// but not yet on a desk (one that failed holds nothing)
+// but not yet on a desk (one that failed holds nothing). A team is the project its members were hired with, compared as
+// it is: only the bridge knows the work list's parents, so rootOf there put a sub-ticket's members under the parent and
+// the bridge counted none of the sub-ticket lead's members, and two leads of sub-tickets of one parent would share one
+// limit (2026-12-28 review).
 function teamTaken(team: string, desks: Desk[], asks: HireAsk[], hired: Hired[], now: number): { members: number; names: Set<string> } {
   const live = desks.filter(d => d.state !== 'gone' && now - (d.seenAt ?? 0) <= DESK_SEEN_MS)
   const names = new Set(live.map(d => (d.title || '').trim()).filter(Boolean))
-  let members = live.filter(d => d.role === 'member' && rootOf(d.project) === team).length
+  let members = live.filter(d => d.role === 'member' && d.project === team).length
   for (const a of asks) { if (a.kind === 'lead') continue; names.add(a.name); if (a.project === team) members++ }
   for (const h of hired) {
     if (h.failed || names.has(h.name) || now - h.openedAt >= HIRE_START_MS) continue
@@ -1873,6 +1886,12 @@ async function syncTasks($: EngineInterface, desks: Desk[]) {
       // last 80 tasks were such twins, each later marked 「與 #N 重複」 by hand)
       const given = op.action === 'add' ? leadGaveTask(items, op, desks) : null
       if (given) { op = { ...op, action: 'update', no: given.no, title: undefined }; no = given.no }
+      // a number the list does not have (the tool checks a synced copy, which can be older): nothing to write or log
+      if (op.action === 'update' && !items.some(t => t.no === op.no)) {
+        logEvent($, 'taskMissing', { project: root, no: op.no ?? null, by: op.by })
+        await $.process.run(['rm', '-f', path], { timeoutMs: 5000 })
+        continue
+      }
       if (op.action === 'add') {
         no = items.reduce((m, t) => Math.max(m, t.no), 0) + 1
         const owner = pick('owner') ?? null
@@ -1912,6 +1931,15 @@ async function syncTasks($: EngineInterface, desks: Desk[]) {
     await $.fs.write(taskFile(deskId), body)
     tasksWritten[deskId] = body
   }
+}
+// an update of a number the list does not have changed nothing, yet the tool said it did (2026-12-25 review). The desk's
+// copy can be a few seconds behind (a task another desk just added), so the update still goes to the bridge, which has
+// the list itself and drops it if the number is not there; the tool only stops claiming it was made. With no synced
+// list yet there is nothing to check against.
+function taskMissing(no: number, synced: { items?: Task[] } | null): string {
+  if (!synced || !Array.isArray(synced.items) || synced.items.some(t => t.no === no)) return ''
+  const nos = synced.items.map(t => t.no)
+  return `Task #${no} is not on this desk's copy of the list${nos.length ? ` (it has #${Math.min(...nos)}–#${Math.max(...nos)})` : ' (it is empty)'}. The update is passed to the bridge anyway: if #${no} was added in the last few seconds it lands, otherwise nothing changes. Check with \`list\` before you count on it.`
 }
 const tasksText = (t: { project: string; items: Task[] }) => !t.items.length ? `${t.project} has no tasks yet.`
   : `Tasks of ${t.project}:\n` + t.items.map(x => `#${x.no} [${x.status}] ${x.title}${x.role ? ` · ${x.role}` : ''}${x.owner ? ` · ${x.owner}` : ''}${x.status === '卡住' ? ` · stuck: ${x.reason ?? '?'} (waiting on ${x.waiting ?? '?'})` : ''}`).join('\n')
@@ -4134,7 +4162,6 @@ export const register: Register = on => {
     // a hire turned down for its name is not work given out yet
     const unnamed = name && task ? hireNameNoKey(name, task) : ''
     if (unnamed) return { deny: unnamed }
-    leadDispatched = true
     if (!name || !task) return { deny: 'hire needs a name and the dispatch (task).' }
     // the members now in the office (desks of this project opened as members), with the hires asked or opened whose desk
     // is not up yet
@@ -4155,6 +4182,8 @@ export const register: Register = on => {
     }
     const at = Date.now()
     await $.fs.write(`${hiresDir()}/${me.id}-${at}.json`, JSON.stringify({ project: team, lead: me.title || me.label, name, cwd, clone: !!a.clone, task, cap, at }))
+    // only a hire that went out is work given out: one turned down (the limit, an untrusted folder) leaves the turn as it was
+    leadDispatched = true
     return { result: `Hiring "${name}"${a.clone ? ' in its own clone' : ''}: the bridge opens it within a few seconds (a clone can take longer), with your dispatch as its first message. It answers you with SendMessage; if it does not come up, the office tells you.` }
   })
   // the member's own inbox gets /exit, as the page's 開除 button does
@@ -4203,13 +4232,19 @@ export const register: Register = on => {
     if (a.action !== 'add' && a.action !== 'update') return { deny: 'action is list, add or update.' }
     if (a.action === 'add' && !String(a.title ?? '').trim()) return { deny: 'add needs a title.' }
     if (a.action === 'update' && typeof a.no !== 'number') return { deny: 'update needs the task number (no).' }
+    let missing = ''
+    if (a.action === 'update') {
+      let synced: { items: Task[] } | null = null
+      try { synced = JSON.parse(await $.fs.read(taskFile(me.id))) } catch { /* not synced yet: the bridge decides */ }
+      missing = taskMissing(a.no!, synced)
+    }
     if (a.status !== undefined && !TASK_STATUS.includes(a.status)) return { deny: `status is one of ${TASK_STATUS.join(', ')}.` }
     if (a.status === '卡住' && (!String(a.reason ?? '').trim() || !String(a.waiting ?? '').trim())) return { deny: '卡住 needs the reason and who it waits on (waiting).' }
     const at = Date.now()
     const op: TaskOp = { desk: me.id, by: me.title || me.label, at, action: a.action }
     for (const k of ['no', 'title', 'role', 'owner', 'status', 'reason', 'waiting'] as const) if (a[k] !== undefined) (op as Record<string, unknown>)[k] = a[k]
     await $.fs.write(`${taskPostDir()}/${me.id}-${at}.json`, JSON.stringify(op))
-    return { result: a.action === 'add' ? 'Added; the bridge numbers it within a few seconds (`list` then shows the number).' : `Task #${a.no} updated; the page shows it within a few seconds.` }
+    return { result: a.action === 'add' ? 'Added; the bridge numbers it within a few seconds (`list` then shows the number).' : missing || `Task #${a.no} updated; the page shows it within a few seconds.` }
   })
   // by pattern: the engine's generated tool-name type lists only the tools that exist when it is built, and this one is new
   on('tool.call', { tool: /^mcp__office__work$/ }, async ($, e) => {
@@ -4485,7 +4520,7 @@ export const register: Register = on => {
         if (await $.fs.exists(path) && permAsks(JSON.parse(await $.fs.read(path)), e)) {
           permSettledAt = Date.now()
           await $.fs.write(`${hookDir()}/settled-${sid}`, String(permSettledAt))
-          if (me?.blocked === 'permission') patch($, { state: 'working', activity: '權限已處理，繼續', blocked: null, perm: null })
+          if (me?.blocked === 'permission') patch($, permHandled(me))
         }
       } catch { /* no hook dir, or a half-written file */ }
     }

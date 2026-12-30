@@ -14,10 +14,13 @@ const hire = cut('const HIRE_START_MS', 'const HIRE_FAILED_NOTE')
 const dir = mkdtempSync(join(tmpdir(), 'hire-'))
 writeFileSync(join(dir, 'm.mts'), `type Desk = any
 const TEAM_CAP = 3
-const rootOf = (p: string | null | undefined) => p ?? null
+// the bridge knows the work list's parents (ABC-7 sits under Shop); a lead's own session does not
+const workParent: Record<string, string> = (globalThis as any).workParent ?? {}
+const rootOf = (p: string | null | undefined) => p ? (workParent[p] ?? p) : null
 ${hire}
 export { teamTaken, hireRefusedNow, hiredDue, HIRE_START_MS, HIRE_TELL_MAX_MS }
 `)
+globalThis.workParent = {}
 const m = await import(join(dir, 'm.mts'))
 
 let failures = 0
@@ -78,4 +81,20 @@ const other = desk('XYZ-9 實作', 'member', 'Other')
   ok('失敗超過一天還沒告訴到：放棄', m.hiredDue({ ...h, failed: 'x', openedAt: now - m.HIRE_TELL_MAX_MS }, [lead], now) === 'drop')
 }
 
+{
+  // a lead opened on a sub-ticket: its session asks for team ABC-7, the bridge sees ABC-7's members under Shop
+  globalThis.workParent['ABC-7'] = 'Shop'
+  const subLead = desk('ABC-7 組長', 'lead', 'ABC-7'), m1 = desk('ABC-7 實作', 'member', 'ABC-7'), m2 = desk('ABC-7 驗收', 'member', 'ABC-7')
+  const asks = [{ project: 'ABC-7', name: 'ABC-7 查證' }]
+  const t = m.teamTaken('ABC-7', [subLead, m1, m2], asks, [], now)
+  ok('橋接知道上層票時，子票組長的成員桌和請求照樣算', t.members === 3, String(t.members))
+  ok('橋接照子票組長的上限擋下第 4 位', m.hireRefusedNow({ project: 'ABC-7', name: 'ABC-7 第四', cap: 3 }, [subLead, m1, m2], [{ project: 'ABC-7', lead: 'ABC-7 組長', leadId: 'x', name: 'ABC-7 查證', at: now, openedAt: now }], now) !== '')
+  // a second sub-ticket of the same parent is a team of its own, with its own limit
+  globalThis.workParent['ABC-8'] = 'Shop'
+  const t8 = m.teamTaken('ABC-8', [subLead, m1, m2, desk('ABC-8 組長', 'lead', 'ABC-8')], asks, [], now)
+  ok('同一上層票的另一張子票不共用名額', t8.members === 0, String(t8.members))
+  ok('另一張子票的組長照樣能找第一位成員', m.hireRefusedNow({ project: 'ABC-8', name: 'ABC-8 實作', cap: 3 }, [subLead, m1, m2], [], now) === '')
+  delete globalThis.workParent['ABC-8']
+  delete globalThis.workParent['ABC-7']
+}
 process.exit(failures)

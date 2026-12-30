@@ -40,6 +40,25 @@ under **Unreleased**.
   every few seconds by the sync rebuilding the window's sections; the rebuild
   now waits until the selection is gone.
 
+- After 允許 on the page (or an answer in the terminal) the desk went back to
+  work but kept the 「等你確認權限」 notice as its report until the turn
+  ended, so the page went on showing the permission card; the last real
+  report now comes back as soon as the permission is handled.
+- A lead opened on a sub-ticket of the work list had its members counted
+  under the parent by the bridge, so the bridge's own check of the member
+  limit saw none of them; a team is now the project its members were hired
+  with, as it is, so two sub-tickets of one parent keep a limit each.
+- Rule 8 of the lead's instructions had a sentence spliced into the middle
+  of another ("…without the page. When that item is a merge … is expected's
+  note saying it was passed on"); the two sentences are whole again.
+- A hire turned down (the member limit, an untrusted folder, no name) still
+  counted as work given out, so a lead that then did the work itself in a
+  long reply was not reminded to give it out.
+- The task tool said 「已更新」 for an update of a task number the list does
+  not have. It now says the number is not on the desk's copy of the list and
+  names the numbers it has; the update still goes to the bridge (the copy can
+  be seconds behind), which drops it without writing when the list has no
+  such number.
 - A desk's row the page had just written to (a read mark, an ack, an
   instruction, a permission answer) refused the bridge's write of that tick
   as version_mismatch, and the desk stayed a tick behind; the bridge now
