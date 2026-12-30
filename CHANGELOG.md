@@ -36,6 +36,16 @@ under **Unreleased**.
 
 ### Fixed
 
+- A member waiting hours on its own background work (an MR or ticket watch)
+  had its lead told it was quiet every 15 minutes: each round the member
+  retitled its task, which started the count over. One wait past two hours
+  is now told once.
+- A member at work was reported quiet to its lead after 10 minutes without
+  a report, though members report only when done, stuck or needing a
+  decision, and the lead's question then interrupted it. A tool call now
+  counts as a sign of work: the lead is told only after 10 minutes with no
+  tool call either. The page's count of this check starts over from the fix.
+
 - A permission answered on the page that Claude Code did not take (the
   terminal dialog stayed open) left the desk as 權限已處理 for a day, with the
   page's instructions queued behind it. Now, 30 seconds after the page's

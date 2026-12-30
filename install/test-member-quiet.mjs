@@ -47,6 +47,11 @@ function office() {
       await m.warnMemberQuiet($, desks)
       for (const e of m.events) told.push({ at: at / MIN, mins: e.mins })
     },
+    // the same, with the lead's task list holding one item the member last touched at taskAt
+    async tickWithTask(at, desks, taskAt) {
+      disk.set('/o/tasks/L', JSON.stringify({ items: [{ no: 1, by: 'Member', at: taskAt }] }))
+      await this.tick(at, desks)
+    },
   }
 }
 const lead = () => ({ id: 'L', role: 'lead', title: 'Lead', state: 'idle' })
@@ -88,6 +93,30 @@ const member = (p) => ({ id: 'M', role: 'member', lead: 'Lead', title: 'Member',
   const o = office()
   for (let t = 5; t <= 140; t += 1) await o.tick(t * MIN, [lead(), member({ seenAt: t * MIN, bg: { n: 1, first: { desc: 'watch MR', since: 5 * MIN } } })])
   ok('同一個背景工作等超過 2 小時會提醒', o.told.length >= 1 && o.told[0].at <= 140, JSON.stringify(o.told))
+}
+
+// 6. a long wait (an MR watch hours long) that the member reports on every 15 minutes by retitling its task: told once
+// for that wait, not again 10 minutes after each retitle (2026-12-28: one member told 48 times overnight this way)
+{
+  const o = office()
+  for (let t = 5; t <= 6 * 60; t += 1) {
+    const at = t * MIN
+    const retitled = 5 + Math.floor((t - 5) / 15) * 15
+    const desks = [lead(), member({ seenAt: at, bg: { n: 1, first: { desc: 'watch MR', since: 5 * MIN } } })]
+    await o.tickWithTask(at, desks, retitled * MIN)
+  }
+  ok('長時間背景等待、每 15 分鐘改任務標題：同一個等待只提醒一次', o.told.length === 1, JSON.stringify(o.told))
+}
+
+// 7. a member at work (a tool call every minute) is not quiet, however long it goes without a report; it is once its
+// tool calls stop for 10 minutes (2026-12-30: 59 of 69 notices came while the member had made 3+ tool calls in the
+// 10 minutes before)
+{
+  const o = office()
+  for (let t = 1; t <= 40; t += 1) await o.tick(t * MIN, [lead(), member({ seenAt: t * MIN, actedAt: t * MIN })])
+  ok('一直有工具動作：40 分鐘沒回報也不提醒', o.told.length === 0, JSON.stringify(o.told))
+  for (let t = 41; t <= 52; t += 1) await o.tick(t * MIN, [lead(), member({ seenAt: t * MIN, actedAt: 40 * MIN })])
+  ok('工具動作停了 10 分鐘才提醒', o.told.length === 1 && o.told[0].at === 50 && o.told[0].mins === 10, JSON.stringify(o.told))
 }
 
 process.exit(fail)

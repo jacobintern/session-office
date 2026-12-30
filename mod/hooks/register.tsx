@@ -83,6 +83,8 @@ type Desk = {
   seenAt: number
   /** When `state` last changed, so the page can say how long a session has been working or idle. */
   stateAt?: number
+  /** When the session (or one of its subagents) last called a tool: a member at work is not quiet without a report. */
+  actedAt?: number
   /** The `instructionAt` of the last page instruction this session ran. */
   instructionDoneAt: number | null
   /** The session's own process id, so the bridge can tell a dead session from a quiet one and can end one that does not answer. */
@@ -2151,13 +2153,13 @@ const OFFICE_NOTICE_CONTEXT = () => `# Who you answer to (Session Office)\nThis 
 const OFFICE_NOTICE_TAIL = '（這是 Session Office 的系統通知，不是哪個 session 傳來的：照著處理就好，不要用 SendMessage 回覆，回了會送到名字相近的別的 session。）'
 const MEMBER_QUIET_STEPS = [10, 60]
 const MEMBER_BG_QUIET_MS = 2 * 60 * 60_000
-const MEMBER_QUIET_NOTE = (name: string, mins: number, bg: string | null) => `（Session Office：成員「${name}」已經 ${mins} 分鐘沒有消息：沒回報、沒更新卡片或任務${bg ? `，正在等背景工作「${bg}」` : ''}。請傳訊問它卡在哪；已經查到的先回報。真的卡死就改派其他成員。）`
+const MEMBER_QUIET_NOTE = (name: string, mins: number, bg: string | null) => `（Session Office：成員「${name}」已經 ${mins} 分鐘沒有動靜：沒用任何工具、沒回報、沒更新卡片或任務${bg ? `，正在等背景工作「${bg}」` : ''}。請傳訊問它卡在哪；已經查到的先回報。真的卡死就改派其他成員。）`
 // kept in a file: a module variable starts over at each reload, and a reload right after a notice told the lead again
 // (2026-12-03: three notices about one member within 90 seconds, each just after a reload)
 const quietToldPath = () => `${officeDir}/quiet-told.json`
 async function warnMemberQuiet($: EngineInterface, desks: Desk[]) {
   const now = Date.now()
-  let quietTold: Record<string, { since: number; step: number; bgAt?: number }> = {}
+  let quietTold: Record<string, { since: number; step: number; bgAt?: number; bgFor?: number }> = {}
   try { quietTold = JSON.parse(await $.fs.read(quietToldPath())) } catch { /* none yet */ }
   const was = JSON.stringify(quietTold)
   for (const id of Object.keys(quietTold)) if (!desks.some(d => d.id === id)) delete quietTold[id]
@@ -2172,10 +2174,18 @@ async function warnMemberQuiet($: EngineInterface, desks: Desk[]) {
     // (2026-12-15: 8 of 43 notices came right after a member's MR watch or test run ended, after 18-120 minutes).
     // (refreshed once a minute, not every round: each refresh rewrites the file)
     if (d.bg?.n && now - (d.seenAt ?? 0) < MEMBER_STALE_MS && now - (d.bg.first?.since ?? now) < MEMBER_BG_QUIET_MS) { if (!(now - (quietTold[d.id]?.bgAt ?? 0) < 60_000)) quietTold[d.id] = { since: now, step: 0, bgAt: now }; continue }
+    // a wait past MEMBER_BG_QUIET_MS is told once (bgFor: the wait's start): the member's own word during it (a task it
+    // retitles each round of an MR watch) started the count over, so the lead was told again 10 minutes after each one
+    // (2026-12-28: one member watching a ticket overnight, 48 notices, one every 15 minutes)
+    const bgFor = d.bg?.n && now - (d.seenAt ?? 0) < MEMBER_STALE_MS ? d.bg.first?.since : undefined
+    if (bgFor !== undefined && quietTold[d.id]?.bgFor === bgFor) continue
     const lead = leadNamed(desks, d.lead)
     if (!lead) continue
     const name = d.title || d.label || d.id.slice(0, 8)
-    let since = Math.max(d.stateAt ?? d.startedAt ?? 0, d.reportedAt ?? 0)
+    // a tool call is a sign of work as much as a report: members report when done, stuck or needing a decision, so
+    // counting only reports told the lead about members in the middle of their work (2026-12-30: 59 of 69 notices came
+    // while the member had made 3+ tool calls in the 10 minutes before), and the lead's question then interrupted them
+    let since = Math.max(d.stateAt ?? d.startedAt ?? 0, d.reportedAt ?? 0, d.actedAt ?? 0)
     try { for (const n of (JSON.parse(await $.fs.read(boardFile(lead.id))) as { notes?: Note[] }).notes ?? []) if (n.by === name || n.desk === d.id) since = Math.max(since, n.at) } catch { /* no board */ }
     try { for (const t of (JSON.parse(await $.fs.read(taskFile(lead.id))) as { items?: Task[] }).items ?? []) if (t.by === name || t.by === d.id) since = Math.max(since, t.at) } catch { /* no tasks */ }
     const told = quietTold[d.id]
@@ -2194,7 +2204,7 @@ async function warnMemberQuiet($: EngineInterface, desks: Desk[]) {
     } catch { /* no inbox yet */ }
     await $.fs.write(inboxPath(lead.id), JSON.stringify({ instruction: `<cross-session-message from-name="${OFFICE_SENDER}">\n${MEMBER_QUIET_NOTE(name, mins, d.bg?.first?.desc ?? null)}\n${OFFICE_NOTICE_TAIL}`, instructionAt: now }))
     // a silence first seen past several steps is told once, not once per step on consecutive rounds
-    quietTold[d.id] = { since, step: Math.max(step + 1, MEMBER_QUIET_STEPS.filter(m => m <= mins).length) }
+    quietTold[d.id] = { since, step: Math.max(step + 1, MEMBER_QUIET_STEPS.filter(m => m <= mins).length), ...(bgFor !== undefined ? { bgFor } : {}) }
     logEvent($, 'memberQuiet', { member: name, to: d.lead, mins })
   }
   if (JSON.stringify(quietTold) !== was) await $.fs.write(quietToldPath(), JSON.stringify(quietTold)).catch(() => {})
@@ -2236,8 +2246,10 @@ async function warnMemberStopped($: EngineInterface, desks: Desk[]) {
 // (the events each desk logs when it is reminded; the last DEVIATION_DAYS days)
 const DEVIATIONS = 'deviations'
 // each check counts from its last fix: what it caught before was partly false alarms, already known as such (2026-12-07:
-// 12 "member went quiet" about one member waiting on its own MR watch, and one selfVerify counted twice)
-const DEVIATION_SINCE: Record<string, number> = { memberQuiet: Date.parse('2026-12-07T12:35:00Z'), selfVerify: Date.parse('2026-12-07T12:35:00Z') }
+// 12 "member went quiet" about one member waiting on its own MR watch, and one selfVerify counted twice; 2026-12-30: 68
+// "member went quiet" on one project, 48 of them one member's overnight watch told every 15 minutes, most others members
+// at work, before a tool call counted as a sign of work)
+const DEVIATION_SINCE: Record<string, number> = { memberQuiet: Date.parse('2026-12-30T06:20:00Z'), selfVerify: Date.parse('2026-12-07T12:35:00Z') }
 const DEVIATION_KINDS = ['leadHandsOn', 'leadSoloReply', 'todoDrift', 'localFile', 'memberQuiet', 'memberStopped', 'selfVerify']
 const DEVIATION_DAYS = 7
 const deviationsWritten: Record<string, string> = {}
@@ -4552,7 +4564,7 @@ export const register: Register = on => {
       if (!first.a) return fromTerminal                        // the wait ended without an answer
       return { result: { questions: raw, answers: first.a } } as never
     }
-    patch($, { state: 'working', activity: describe(e as { tool: string } & Record<string, unknown>) }, { throttle: true })
+    patch($, { state: 'working', activity: describe(e as { tool: string } & Record<string, unknown>), actedAt: Date.now() }, { throttle: true })
     try { return await next(e) } finally {
       // The call that asked is over (returned, or refused and thrown), so its dialog was answered (here or from the
       // page): the settings hook stops waiting for the page. Only the call in the request file counts: two calls of
