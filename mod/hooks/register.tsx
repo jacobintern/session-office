@@ -949,6 +949,7 @@ async function leaveOffice($: EngineInterface, activity = '被辦公室開除，
   patch($, { state: 'gone', activity })
   await saveDesk($)
   if (me) await $.store.delete(instanceKey(me.id)).catch(() => {})
+  if (me) await $.store.delete(shownKey(me.id)).catch(() => {})
   me = null
   try {
     await $.command.run({ command: 'exit', args: '' })
@@ -2224,6 +2225,10 @@ async function warnMemberStopped($: EngineInterface, desks: Desk[]) {
   for (const id of Object.keys(told)) if (!desks.some(d => d.id === id)) delete told[id]
   for (const d of desks) {
     if (d.role !== 'member' || !d.lead || d.blocked || d.bg?.n || d.state === 'working') continue
+    // a member whose last turn messaged its lead has given its word: the lead has it, and asking it again only sent the
+    // two of them over and back (2026-12-31: most of these notices came right after the member had replied to its lead,
+    // its task left at 進行中 while it waited for the next step)
+    if (d.turnOf?.toldLead) continue
     const stoppedAt = d.stateAt ?? 0
     if (!stoppedAt || now - stoppedAt < MEMBER_STOPPED_MS || told[d.id] === stoppedAt) continue
     const lead = leadNamed(desks, d.lead)
@@ -3730,6 +3735,29 @@ let workShown = false
 // (which may drop them), a /clear or a change, as the board does
 let roleShown = '', shownFor = '', shownSince = 0
 const reportShown = new Set<string>()
+// what was shown is kept in the store too: a reload of the mod (each update of it) cleared it from memory, so every
+// desk's next turn carried the role rules and the report format in full again, ~20k characters, into a conversation
+// that still held them (2026-12-31: a lead given both twice in three hours, at its two reloads)
+let shownLoaded = false
+const shownKey = (id: string) => storeKey(`shown:${id}`)
+async function syncShown($: EngineInterface) {
+  if (!me) return
+  if (!shownLoaded) {
+    shownLoaded = true
+    try {
+      const s = (await $.store.get(shownKey(me.id))) as { for?: string; since?: number; role?: string; board?: string; work?: boolean; reports?: string[] } | undefined
+      if (s && s.for === me.id && !shownFor) {
+        shownFor = s.for; shownSince = s.since ?? 0; roleShown = s.role ?? ''; boardShown = s.board ?? ''; workShown = !!s.work
+        for (const r of s.reports ?? []) reportShown.add(r)
+      }
+    } catch { /* nothing kept */ }
+  }
+  // a compaction may drop them, and a /clear starts a new conversation: everything rides along again
+  if (me.id !== shownFor || (await lastCompactAt($)) > shownSince) { boardShown = roleShown = ''; workShown = false; reportShown.clear(); shownFor = me.id; shownSince = Date.now() }
+}
+async function saveShown($: EngineInterface) {
+  if (me) await $.store.set(shownKey(me.id), { for: shownFor, since: shownSince, role: roleShown, board: boardShown, work: workShown, reports: [...reportShown] }).catch(() => {})
+}
 const REPORT_SAME = (format: string) => `${format.split('\n')[0]}\nUnchanged: follow it as given in full earlier in this conversation.`
 // What rides along with a prompt the person gave: from the prompt.submit hook, or from deliver for a page instruction
 async function turnContext($: EngineInterface, text: string, base: string[]): Promise<string[]> {
@@ -3739,7 +3767,7 @@ async function turnContext($: EngineInterface, text: string, base: string[]): Pr
   // the report format is long and stays in the conversation once sent: in full again only after a compaction, a /clear
   // or a change to its text, as the role rules are; in between one line points back to it (2026-12-07: ~130 copies of
   // it, ~190k tokens, in a lead's context over five hours, most riding on its members' reports)
-  if (me && (me.id !== shownFor || (await lastCompactAt($)) > shownSince)) { boardShown = roleShown = ''; reportShown.clear(); shownFor = me.id; shownSince = Date.now() }
+  await syncShown($)
   uiLang = await readUiLang($)
   const format = memberErrand ? MEMBER_REPORT(me!.lead!) : REPORT_FORMAT(me ? todoPath(me.id) : 'your to-do file')
   const context = [...base, ...(memberErrand ? [] : [LANG_CONTEXT()]), reportShown.has(format) ? REPORT_SAME(format) : format]
@@ -3770,7 +3798,6 @@ async function turnContext($: EngineInterface, text: string, base: string[]): Pr
     const marked = await todoMarked($, me.id, todoItems(await $.fs.read(todoPath(me.id)).catch(() => '')))
     if (marked.length) context.push(TODO_MARKED_CONTEXT(marked))
   }
-  if (me && (me.id !== shownFor || (await lastCompactAt($)) > shownSince)) { boardShown = roleShown = ''; workShown = false; shownFor = me.id; shownSince = Date.now() }
   if (me) {
     try {
       // only the lead's card and the user's ride along: members' progress cards (gone since 2026-12-07) were re-sent to
@@ -3835,6 +3862,7 @@ async function turnContext($: EngineInterface, text: string, base: string[]): Pr
   }
   handsOn = []
   leadSoloReply = 0
+  await saveShown($)
   return context
 }
 
@@ -4673,7 +4701,7 @@ export const register: Register = on => {
   })
 
   on('session.end', async ($, e, next) => {
-    if (e.reason === 'clear' || e.reason === 'resume') { sentFor.clear(); shownFor = ''; if (me) me.turnOf = null }
+    if (e.reason === 'clear' || e.reason === 'resume') { sentFor.clear(); shownFor = ''; shownLoaded = true; if (me) me.turnOf = null }
     if (me && (e.reason === 'clear' || e.reason === 'resume')) {
       // The conversation ends but the process goes on under a new id, with no
       // session.start: keep the desk, wipe the conversation's task and report.

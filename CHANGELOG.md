@@ -36,6 +36,15 @@ under **Unreleased**.
 
 ### Fixed
 
+- Each update of the mod made every desk's next turn carry the role rules and
+  the report format in full again (about 20k characters), into a conversation
+  that still held them: what a desk was already shown lived only in memory.
+  It is kept in the store now, so only a compaction or a /clear sends them
+  again.
+- A member whose last turn messaged its lead was still reported to the lead
+  as stopped without reporting, when its task stayed at 進行中 while it
+  waited for the next step; such a member is no longer reported.
+
 - A member waiting hours on its own background work (an MR or ticket watch)
   had its lead told it was quiet every 15 minutes: each round the member
   retitled its task, which started the count over. One wait past two hours
