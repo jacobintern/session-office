@@ -123,7 +123,7 @@ type Desk = {
   switching?: { to: string; at: number } | null
   /** When the session went to sleep (state 'sleeping'), and the bridge's attempt to wake it: when the tab was opened, and how many so far. */
   sleptAt?: number | null
-  waking?: { at: number; tries: number } | null
+  waking?: { at: number; tries: number; pane?: string | null } | null
   wakeTries?: number
   /** The project this desk belongs to: the name typed by the person, else the ticket key in the branch name, else the repo; none outside git. */
   project?: string | null
@@ -314,9 +314,22 @@ function sleepDue(d: Desk, pending: boolean, desks: Desk[], nowMs: number, after
   return true
 }
 /** The command that resumes a sleeping desk's conversation in a new tab, under the same id and the model it ran. */
-function wakeCommand(d: { id: string; cwd: string; model?: string | null }): string {
+// A conversation cut off mid-call (the machine restarted) resumes only with a first message (Claude Code: "No deferred
+// tool marker found... Provide a prompt to continue"), so the second try brings one; the first is plain, which costs no turn.
+const WAKE_PROMPT = '（Session Office 把這段對話接回來了：上一個動作可能沒做完，先確認做到哪再繼續。）'
+function wakeCommand(d: { id: string; cwd: string; model?: string | null }, withPrompt = false): string {
   const model = typeof d.model === 'string' && /^[\w.[\]-]+$/.test(d.model) ? ` --model ${d.model}` : ''
-  return `cd ${shellQuote(d.cwd)} && claude --resume ${d.id}${model}${TAB_EXIT}`
+  return `cd ${shellQuote(d.cwd)} && claude --resume ${d.id}${model}${withPrompt ? ` ${shellQuote(WAKE_PROMPT)}` : ''}${TAB_EXIT}`
+}
+// The machine (or the container) restarted: every desk's process went with it, and the bridge, back up, found them all
+// dead and cleared them, conversations and all (2026-12-30: a lead and its members, gone from the page overnight). A desk
+// last seen before this boot is put to sleep instead, so the next instruction or message wakes it as after any sleep.
+// One dismissed before stays gone; one with no cwd cannot be resumed.
+function rebootSleep(d: Desk, bootMs: number, dismissed: boolean): Partial<Desk> | null {
+  if (d.state === 'gone' || d.state === 'sleeping' || d.daemon || dismissed || typeof d.cwd !== 'string' || !d.cwd) return null
+  if (typeof d.pid !== 'number' || !(d.seenAt < bootMs)) return null
+  return { state: 'sleeping', activity: '整台重啟時被中斷：有指令或訊息會自動醒來，接著這段對話', sleptAt: d.seenAt, waking: null, wakeTries: 0,
+    pid: null, tty: null, blocked: null, perm: null, permAnswered: null, ask: null, dialog: null, bg: null }
 }
 const leadNamed = (desks: Desk[], name: string | null | undefined) => desks.filter(x => x.role === 'lead' && (x.title || x.label) === name).sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0))[0]
 // Two live leads of one project both get the members' messages (sent by name) and both answer them, and the user
@@ -1673,6 +1686,18 @@ async function trustedAncestor($: EngineInterface, cwd: string): Promise<string 
 }
 // opens a command in a new tab: a window of this tmux session, or an iTerm2 tab of the front window;
 // returns why it failed, or null
+// whether a tmux pane is still there (a tab the office opened closes itself when its command ends)
+async function paneThere($: EngineInterface, pane: string): Promise<boolean> {
+  return (await $.process.run(['tmux', 'display', '-p', '-t', pane, '#{pane_id}'], { timeoutMs: 5000 }).catch(() => null))?.exitCode === 0
+}
+// a wake tab: as openTab, and on tmux the new pane's id comes back, so the bridge sees at once if it closed again
+async function openWakeTab($: EngineInterface, command: string, name = ''): Promise<{ error: string | null; pane: string | null }> {
+  if (terminal !== 'tmux') return { error: await openTab($, command, name), pane: null }
+  try {
+    const ran = await $.process.run(['tmux', 'new-window', '-d', '-P', '-F', '#{pane_id}', ...(name ? ['-n', name.slice(0, 30)] : []), tabEnv + command], { timeoutMs: 15000 })
+    return ran.exitCode === 0 ? { error: null, pane: ran.stdout.trim() || null } : { error: ran.stderr.trim().slice(0, 300) || `tmux exit ${ran.exitCode}`, pane: null }
+  } catch (error) { return { error: String(error).slice(0, 300), pane: null } }
+}
 async function openTab($: EngineInterface, command: string, name = ''): Promise<string | null> {
   if (terminal === 'tmux') {
     try {
@@ -3336,6 +3361,18 @@ const CLOSE_TAB_SCRIPT = `on run argv
   end tell
   return "not found"
 end run`
+// when this machine last booted (ms), read once: Linux from /proc/stat, macOS from sysctl; null when neither answers
+let bootRead: number | null | undefined
+async function bootTime($: EngineInterface): Promise<number | null> {
+  if (bootRead !== undefined) return bootRead
+  bootRead = null
+  try { const m = /^btime (\d+)/m.exec(await $.fs.read('/proc/stat')); if (m) bootRead = Number(m[1]) * 1000 } catch { /* not Linux */ }
+  if (bootRead === null) {
+    try { const m = /sec = (\d+)/.exec((await $.process.run(['sysctl', '-n', 'kern.boottime'], { timeoutMs: 5000 })).stdout); if (m) bootRead = Number(m[1]) * 1000 } catch { /* no sysctl */ }
+  }
+  return bootRead
+}
+
 async function closeTerminal($: EngineInterface, tty: string, pid: number | null) {
   try {
     // give the process up to 4 s to end, so iTerm does not ask about a running job
@@ -3416,7 +3453,15 @@ async function bridgeTick($: EngineInterface) {
     // a desk whose process is dead is gone, however fresh its file looks
     const dead = new Set<string>()
     const midSwitch = (d: Desk) => !!d.switching && nowMs - d.switching.at < SWITCH_GRACE_MS
-    for (const [id, desk] of files) if (typeof desk.pid === 'number' && desk.state !== 'gone' && desk.state !== 'sleeping' && !midSwitch(desk) && !(await processAlive($, desk.pid, desk.procAt ?? desk.startedAt))) dead.add(id)
+    const boot = await bootTime($)
+    for (const [id, desk] of files) if (typeof desk.pid === 'number' && desk.state !== 'gone' && desk.state !== 'sleeping' && !midSwitch(desk) && !(await processAlive($, desk.pid, desk.procAt ?? desk.startedAt))) {
+      const slept = boot === null ? null : rebootSleep(desk, boot, !!(await readRoster($, id))?.dismissedAt)
+      if (slept) {
+        Object.assign(desk, slept)
+        await $.fs.write(deskPath(id), JSON.stringify(desk)).catch(() => {})
+        logEvent($, 'sleep-by-reboot', { desk: id.slice(0, 8), title: desk.title || desk.label })
+      } else dead.add(id)
+    }
     // one process, two desks: the session took a new id (e.g. /resume) and wrote a
     // new desk, so the older one is retired and a reply still waiting in its inbox
     // moves to the desk that process answers now
@@ -3498,7 +3543,9 @@ async function bridgeTick($: EngineInterface) {
         if (doc?.data.instruction === '/exit' && pendingFor(id)) { dead.add(id); desk.state = 'gone' }
         // an instruction for it, or a teammate's message in its wake queue: resume it in a new tab; one that did not
         // come up within WAKE_GRACE_MS is tried once more, then left for the person
-        else if (desk.waking && nowMs - desk.waking.at > WAKE_GRACE_MS) {
+        else if (desk.waking && (nowMs - desk.waking.at > WAKE_GRACE_MS || (desk.waking.pane && !(await paneThere($, desk.waking.pane))))) {
+          // the tab closed on its own before the desk came up: Claude Code refused the resume (a conversation cut off
+          // mid-call needs a first message), so the next try, with one, comes at once instead of after the grace
           desk.waking = null
           logEvent($, 'wake-failed', { desk: id.slice(0, 8), title: desk.title || desk.label })
           await $.fs.write(deskPath(id), JSON.stringify(desk)).catch(() => {})
@@ -3507,10 +3554,10 @@ async function bridgeTick($: EngineInterface) {
           if (tries >= WAKE_TRIES) {
             if (!desk.activity.startsWith('喚醒失敗')) { desk.activity = `喚醒失敗 ${tries} 次：請在 terminal 跑 claude --resume ${id}`; await $.fs.write(deskPath(id), JSON.stringify(desk)).catch(() => {}) }
           } else {
-            const failed = await openTab($, wakeCommand(desk), desk.title || desk.label)
-            if (failed) report($, `wake ${desk.title || desk.label}: could not open a tab: ${failed.slice(0, 200)}`)
+            const opened = await openWakeTab($, wakeCommand(desk, tries > 0), desk.title || desk.label)
+            if (opened.error) report($, `wake ${desk.title || desk.label}: could not open a tab: ${opened.error.slice(0, 200)}`)
             else {
-              Object.assign(desk, { waking: { at: nowMs, tries: tries + 1 }, wakeTries: tries + 1, activity: '喚醒中：用新分頁接回這段對話' })
+              Object.assign(desk, { waking: { at: nowMs, tries: tries + 1, pane: opened.pane }, wakeTries: tries + 1, activity: '喚醒中：用新分頁接回這段對話' })
               await $.fs.write(deskPath(id), JSON.stringify(desk)).catch(() => {})
               logEvent($, 'wake-tab', { desk: id.slice(0, 8), title: desk.title || desk.label, tries: tries + 1 })
             }

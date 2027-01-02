@@ -45,6 +45,12 @@ under **Unreleased**.
   as stopped without reporting, when its task stayed at 進行中 while it
   waited for the next step; such a member is no longer reported.
 
+- A machine or container restart cleared every desk that was awake, conversations
+  and all (2026-12-30: a lead and its members, gone from the page overnight).
+  A desk last seen before the boot now goes to sleep instead, so the next
+  instruction or message resumes it; one dismissed before stays gone. A wake
+  whose tab closes again at once (a conversation cut off mid-call needs a first
+  message to resume) is retried right away with one. Tests: install/test-sleep.mjs.
 - A member waiting hours on its own background work (an MR or ticket watch)
   had its lead told it was quiet every 15 minutes: each round the member
   retitled its task, which started the count over. One wait past two hours

@@ -18,13 +18,14 @@ ${line('const TAB_EXIT = ')}
 ${line('const shellQuote = ')}
 ${cut('/** Whether a desk is due to sleep', 'function sleepDue')}
 ${cut('/** The command that resumes', 'function wakeCommand')}
-export { sleepDue, wakeCommand, SLEEP_AFTER_MS }
+${cut('// The machine (or the container) restarted', 'function rebootSleep')}
+export { sleepDue, wakeCommand, rebootSleep, WAKE_PROMPT, SLEEP_AFTER_MS }
 `)
 const m = await import(join(dir, 's.mts'))
 
 let fail = 0, ran = 0
 const ok = (name, cond, info = '') => { ran++; console.log((cond ? 'PASS ' : 'FAIL ') + name + (cond ? '' : ' :: ' + info)); if (!cond) fail++ }
-process.on('exit', () => { if (ran !== 15) { console.log(`FAIL only ${ran} of 15 checks ran`); process.exitCode = (process.exitCode || 0) + 1 } })
+process.on('exit', () => { if (ran !== 25) { console.log(`FAIL only ${ran} of 25 checks ran`); process.exitCode = (process.exitCode || 0) + 1 } })
 const now = 10_000_000_000
 const old = now - m.SLEEP_AFTER_MS - 1000
 const desk = (o = {}) => ({ id: 'a', title: 'A', label: 'repo', state: 'reporting', stateAt: old, seenAt: now, pid: 1, blocked: null, ...o })
@@ -46,5 +47,24 @@ ok('組長：有成員醒著 → 不睡', !m.sleepDue(lead, false, [lead, member
 ok('組長：成員都休眠或結束 → 睡', m.sleepDue(lead, false, [lead, member('sleeping'), member('gone')], now))
 ok('wakeCommand：同一個 id、同一個模型、分頁結束就關', m.wakeCommand({ id: 'abc-1', cwd: '/home/x/my repo', model: 'claude-opus-5-5' }) === `cd '/home/x/my repo' && claude --resume abc-1 --model claude-opus-5-5; exit`, m.wakeCommand({ id: 'abc-1', cwd: '/home/x/my repo', model: 'claude-opus-5-5' }))
 ok('wakeCommand：沒有模型或模型字串可疑 → 不帶 --model', !m.wakeCommand({ id: 'a', cwd: '/x', model: null }).includes('--model') && !m.wakeCommand({ id: 'a', cwd: '/x', model: 'x; rm -rf' }).includes('--model'))
+// the second wake try brings a first message: a conversation cut off mid-call resumes only with one
+{
+  const d = { id: 'abc-123', cwd: '/w', model: null }
+  ok('第一次喚醒不帶訊息', !m.wakeCommand(d).includes(m.WAKE_PROMPT))
+  ok('第二次喚醒帶起始訊息', m.wakeCommand(d, true).includes(`claude --resume abc-123 '${m.WAKE_PROMPT}'`), m.wakeCommand(d, true))
+}
+// the machine restarted: a desk last seen before the boot sleeps instead of being cleared
+{
+  const boot = 2_000_000, base = { id: 'x', state: 'working', pid: 42, cwd: '/w', seenAt: boot - 5000, tty: 'tmux:%3', blocked: 'permission', bg: { n: 1 } }
+  const r = m.rebootSleep(base, boot, false)
+  ok('開機前最後看到的桌：改成休眠', r && r.state === 'sleeping' && r.sleptAt === base.seenAt && r.wakeTries === 0, JSON.stringify(r))
+  ok('休眠時清掉舊分頁、pid 與等待中的狀態', r && r.tty === null && r.pid === null && r.blocked === null && r.bg === null, JSON.stringify(r))
+  ok('開機後才看到的桌（只是自己死掉）：照舊清掉', m.rebootSleep({ ...base, seenAt: boot + 5000 }, boot, false) === null)
+  ok('已被解散的：照舊清掉', m.rebootSleep(base, boot, true) === null)
+  ok('沒有 cwd 的接不回來：照舊清掉', m.rebootSleep({ ...base, cwd: null }, boot, false) === null)
+  ok('已經在休眠的不動', m.rebootSleep({ ...base, state: 'sleeping' }, boot, false) === null)
+  ok('daemon 不動', m.rebootSleep({ ...base, daemon: true }, boot, false) === null)
+  ok('沒有 pid 的不動', m.rebootSleep({ ...base, pid: null }, boot, false) === null)
+}
 console.log(fail ? `${fail} FAILED` : 'all passed')
 process.exitCode = fail
